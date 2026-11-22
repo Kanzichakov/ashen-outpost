@@ -118,13 +118,16 @@ h3{margin:14px 2px 8px;font-size:.95rem;font-weight:600;color:var(--mute)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:.01s!important;animation-iteration-count:1!important}}
 
-/* ---------- карта Аванпоста и карточка здания ---------- */
+/* ---------- карта Аванпоста / карта вылазок и нижние карточки ---------- */
 #outpost{flex:1;display:flex;flex-direction:column;min-height:0}
-#outpost[hidden],#view[hidden]{display:none}
-#mapwrap{flex:none;width:100%;position:relative;background:#100e0c;border-bottom:1px solid var(--line);
+#raids{flex:1;display:flex;flex-direction:column;min-height:0}
+#outpost[hidden],#raids[hidden],#view[hidden]{display:none}
+#mapwrap,#wmapwrap{flex:none;width:100%;position:relative;background:#100e0c;border-bottom:1px solid var(--line);
   box-shadow:inset 0 0 28px rgba(0,0,0,.65)}
-#map{display:block;margin:0 auto;touch-action:manipulation;cursor:pointer;-webkit-user-select:none;user-select:none}
-#bcard{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 10px 14px;
+#map,#wmap{display:block;margin:0 auto;touch-action:manipulation;cursor:pointer;-webkit-user-select:none;user-select:none}
+#bcard,#rcard{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 10px 14px;
   background:linear-gradient(#2a251f,#1f1b17);border-top:1px solid var(--gold);
   box-shadow:0 -6px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(224,195,116,.18)}
-#bcard .btn{margin-top:8px}
+#bcard .btn,#rcard .btn{margin-top:8px}
+#rcard .rstat{margin-top:10px}
+#rcard .rstat .bar{height:9px}

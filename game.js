@@ -2,7 +2,7 @@
 window.Game = window.Game || {};
 const { KEY, MAXL, RES, GEN, B, AFF, RB, PW, NAMES, RACES, CLASSES, E, HIRE } = window.Game.D;
 
-let S, T = 'outpost', lastSig = '', ticks = 0, pick = null, news = false, selB = 'hall';
+let S, T = 'outpost', lastSig = '', ticks = 0, pick = null, news = false, selB = 'hall', selE = 0;
 const $ = q => document.querySelector(q);
 const fmt = n => Math.floor(n).toLocaleString('ru');
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -14,7 +14,8 @@ function newSettler() {
 }
 function fresh() {
   S = { res: { gold: 120, wood: 100, ore: 40, food: 80, mana: 10 }, lv: { hall: 1, saw: 0, mine: 0, farm: 0, bar: 0 },
-    ppl: [], nid: 1, cand: [], exp: [], t: Date.now(), set: { sfx: 0.7, amb: 0.4 }, done: false };
+    ppl: [], nid: 1, cand: [], exp: [], seen: [], t: Date.now(), set: { sfx: 0.7, amb: 0.4 }, done: false };
+  S.seen = S.seen || []; selE = 0;
   for (let i = 0; i < 3; i++) { const p = newSettler(); p.id = S.nid++; S.ppl.push(p); }
 }
 function migrate() {
@@ -25,6 +26,7 @@ function migrate() {
   S.set = Object.assign({ sfx: 0.7, amb: 0.4 }, S.set || {});
   S.done = !!S.done || S.exp.length > 0 || S.lv.bar > 0 && S.lv.farm > 0 && S.lv.saw > 0 && S.lv.mine > 0;
   S.t = S.t || Date.now();
+  S.seen = Array.isArray(S.seen) ? S.seen : []; selE = 0;
 }
 function load() {
   try {
@@ -73,6 +75,13 @@ function bestBadge(p) {
   for (const k in B) { const v = bon(p, k); if (v > bv) { bv = v; bk = k; } }
   return bk ? `<span class="gb">+${bv}% ${RES[B[bk].res][0]}</span>` : '<span class="gb nil">без бонуса</span>';
 }
+
+/* ---------- карта вылазок (реализация в worldmap.js) ---------- */
+const WM = () => window.Game.WorldMap;
+const PHASE_LABELS = ['Отряд в пути к цели', 'Разведка и бой', 'Возвращение в аванпост'];
+const phaseText = p => PHASE_LABELS[WM().phase(p)] || '';
+const goalE = () => { const i = E.findIndex(d => free().length >= d.need && S.res.food >= d.need * 5); return i < 0 ? 0 : i; };
+const expP = x => Math.max(0, Math.min(1, 1 - (x.end - Date.now()) / (E[x.e].t * 1000)));
 
 /* ---------- звук (реализация в audio.js) ---------- */
 const audio = () => window.Game.Audio.unlock(S.set);
@@ -132,6 +141,7 @@ function tick(quiet) {
 function finishExp(x) {
   const d = E[x.e], team = S.ppl.filter(p => x.ids.includes(p.id));
   S.exp = S.exp.filter(y => y !== x);
+  if (!S.seen.includes(x.e)) S.seen.push(x.e);
   team.forEach(p => p.job = null);
   const pw = powerOf(team), ok = pw >= d.pow || Math.random() < pw / d.pow, k = ok ? 1 : 0.4, out = [], pops = [];
   for (const r in d.rew) {
@@ -150,7 +160,7 @@ function hud() {
   res.innerHTML = ks.map(k =>
     `<div class="rc" title="${RES[k][0]}"><svg class="ic" style="color:${RES[k][2]}"><use href="#${RES[k][1]}"/></svg><b>${fmt(S.res[k])}</b><small>${g[k] >= 0 ? '+' : '−'}${Math.abs(g[k]).toFixed(1)}/с</small></div>`).join('');
   const q = quest();
-  $('#goal').innerHTML = q ? 'Текущая цель: <b>' + q.t + '</b>' + (q.b && T === 'outpost' && selB !== q.b ? ' — коснитесь площадки на карте' : '') : '';
+  $('#goal').innerHTML = q ? 'Текущая цель: <b>' + q.t + '</b>' + (q.b && T === 'outpost' && selB !== q.b ? ' — коснитесь площадки на карте' : q.tab === 'raids' && T === 'raids' && selE !== goalE() ? ' — коснитесь локации на карте' : '') : '';
   const aff = Object.keys(B).some(k => S.lv[k] < MAXL && can(cost(k)));
   const open = Object.keys(B).some(k => S.lv[k] > 0 && workers(k) < slots(k));
   const dots = {
@@ -167,15 +177,16 @@ function hud() {
     b.classList.toggle('pulse', !!q && q.tab === t && T !== t);
   });
   $('#nav [data-tab="raids"] use').setAttribute('href', locked ? '#i-lock' : '#i-bar');
-  document.querySelectorAll('#view .pulse, #bcard .pulse').forEach(e => e.classList.remove('pulse'));
-  if (q && q.tab === T) { const el = $((T === 'outpost' ? '#bcard ' : '#view ') + q.sel); if (el) el.classList.add('pulse'); }
+  document.querySelectorAll('#view .pulse, #bcard .pulse, #rcard .pulse').forEach(e => e.classList.remove('pulse'));
+  if (q && q.tab === T) { const el = $((T === 'outpost' ? '#bcard ' : T === 'raids' ? '#rcard ' : '#view ') + q.sel); if (el) el.classList.add('pulse'); }
   const hints = {}; Object.keys(B).forEach(k => { hints[k] = S.lv[k] < MAXL && can(cost(k)); });
   const M = window.Game.Map; M.setHints(hints); M.setGoal(q && q.tab === 'outpost' ? q.b : null); M.sync();
+  WM().setGoal(q && q.tab === 'raids' ? goalE() : null);
 }
 function sig() {
   if (T === 'outpost') return selB + S.lv[selB] + ':' + workers(selB) + Object.keys(B).map(k => +can(cost(k))).join('') + free().length + (pick || '');
   if (T === 'people') return +can(HIRE) + '' + (S.ppl.length < cap());
-  if (T === 'raids') return E.map(d => +(S.res.food >= d.need * 5)).join('') + free().length + S.exp.length;
+  if (T === 'raids') return selE + ':' + +S.exp.some(x => x.e === selE) + E.map(d => +(S.res.food >= d.need * 5)).join('') + free().length + S.exp.length;
   return '';
 }
 const rateText = k => 'Выработка: ' + bRate(k).toFixed(1) + '/с ' + RES[B[k].res][0].toLowerCase();
@@ -210,11 +221,36 @@ function card() {
   el.scrollTop = st;
 }
 
+/* ---------- нижняя карточка выбранной локации вылазки ---------- */
+function rcard() {
+  const i = selE, d = E[i], el = $('#rcard'), st = el.scrollTop, fc = { food: d.need * 5 };
+  const rw = Object.keys(d.rew).map(r => RES[r][0] + ' ' + d.rew[r][0] + '–' + d.rew[r][1]).join(', ');
+  const x = S.exp.find(y => y.e === i);
+  let act;
+  if (x) {
+    const xi = S.exp.indexOf(x);
+    act = `<div class="rstat"><div class="row"><div class="grow sub" data-ph="${xi}"></div><span class="badge" data-tm="${xi}"></span></div>
+      <div class="bar"><i class="t" data-tb="${xi}" style="width:${expP(x) * 100}%"></i></div></div>`;
+  } else {
+    const ok = S.lv.bar > 0 && free().length >= d.need && can(fc);
+    act = `${costHtml(fc)}<button class="btn ${ok ? 'main' : ''}" data-act="send" data-i="${i}" ${ok ? '' : 'disabled'}>${free().length < d.need ? 'Не хватает свободных жителей' : 'Отправить отряд'}</button>`;
+  }
+  el.innerHTML = `<div class="row"><svg class="ic big"><use href="#i-bar"/></svg>
+    <div class="grow"><div class="ttl">${d.n}</div></div></div>
+    <div class="sub" style="margin-top:8px">${WM().blurb(i)}</div>
+    <div class="sub" style="margin-top:6px">Отряд: ${d.need} чел. Нужная сила: ${d.pow}. Время: ${d.t} с.</div>
+    <div class="sub">Добыча: ${rw}</div>
+    ${act}
+    <div class="sub" style="margin-top:8px">Свободных жителей: ${free().length}. Бонус казарм к силе: +${S.lv.bar * 2}.</div>`;
+  el.scrollTop = st;
+}
+
 function render() {
-  const out = T === 'outpost';
-  $('#outpost').hidden = !out; $('#view').hidden = out;
-  window.Game.Map.setActive(out);
+  const out = T === 'outpost', rd = T === 'raids';
+  $('#outpost').hidden = !out; $('#raids').hidden = !rd; $('#view').hidden = out || rd;
+  window.Game.Map.setActive(out); WM().setActive(rd);
   if (out) { card(); lastSig = sig(); live(); return; }
+  if (rd) { rcard(); lastSig = sig(); live(); return; }
   let h = '';
   if (T === 'people') {
     h = `<h2>Жители ${S.ppl.length}/${cap()}</h2>`;
@@ -236,22 +272,6 @@ function render() {
         <div class="bars"><div><small>Сытость</small><div class="bar"><i class="f" data-f="${p.id}" style="width:${p.food}%"></i></div></div>
         <div><small>Настроение</small><div class="bar"><i class="m" data-m="${p.id}" style="width:${p.mood}%"></i></div></div></div></div>`;
     }).join('');
-  } else if (T === 'raids') {
-    h = '<h2>Вылазки</h2>';
-    if (!S.lv.bar) h += '<div class="card lock sub">Откроется после постройки Казарм.</div>';
-    if (S.exp.length) h += '<h3>В пути</h3>' + S.exp.map((x, i) =>
-      `<div class="card"><div class="row"><div class="grow ttl">${E[x.e].n}</div><span class="badge" data-tm="${i}"></span></div>
-      <div class="bar"><i class="t" data-tb="${i}" style="width:0"></i></div></div>`).join('');
-    h += '<h3>Доступные задания</h3>' + E.map((d, i) => {
-      const fc = { food: d.need * 5 };
-      const rw = Object.keys(d.rew).map(r => RES[r][0] + ' ' + d.rew[r][0] + '–' + d.rew[r][1]).join(', ');
-      const ok = S.lv.bar > 0 && free().length >= d.need && can(fc);
-      return `<div class="card"><div class="ttl">${d.n}</div>
-        <div class="sub">Отряд: ${d.need} чел. Нужная сила: ${d.pow}. Время: ${d.t} с.</div>
-        <div class="sub">Добыча: ${rw}</div>${costHtml(fc)}
-        <button class="btn ${ok ? 'main' : ''}" data-act="send" data-i="${i}" ${ok ? '' : 'disabled'}>${free().length < d.need ? 'Не хватает свободных жителей' : 'Отправить отряд'}</button></div>`;
-    }).join('');
-    h += `<div class="sub" style="margin:4px 2px">Свободных жителей: ${free().length}. Бонус казарм к силе: +${S.lv.bar * 2}.</div>`;
   } else {
     h = `<h2>Склад</h2><div class="sub" style="margin:0 2px 10px">Вместимость каждого ресурса: ${fmt(resCap())}</div>` +
       Object.keys(RES).filter(visible).map(k => `<div class="card stat"><svg class="ic big" style="color:${RES[k][2]}"><use href="#${RES[k][1]}"/></svg>
@@ -264,7 +284,7 @@ function render() {
 function live() {
   hud();
   if (sig() !== lastSig) {
-    const el = T === 'outpost' ? $('#bcard') : $('#view'), st = el.scrollTop; render(); el.scrollTop = st; return;
+    const el = T === 'outpost' ? $('#bcard') : T === 'raids' ? $('#rcard') : $('#view'), st = el.scrollTop; render(); el.scrollTop = st; return;
   }
   const g = calc(), now = Date.now();
   if (T === 'outpost') { const rt = $('[data-rate]'); if (rt) rt.textContent = rateText(selB); }
@@ -278,9 +298,10 @@ function live() {
     if (f) f.style.width = p.food + '%'; if (m) m.style.width = p.mood + '%';
   });
   if (T === 'raids') S.exp.forEach((x, i) => {
-    const t = $(`[data-tm="${i}"]`), b = $(`[data-tb="${i}"]`), left = Math.max(0, Math.ceil((x.end - now) / 1000));
+    const t = $(`[data-tm="${i}"]`), b = $(`[data-tb="${i}"]`), ph = $(`[data-ph="${i}"]`), left = Math.max(0, Math.ceil((x.end - now) / 1000));
     if (t) t.textContent = left + ' с';
     if (b) b.style.width = Math.min(100, 100 - left / E[x.e].t * 100) + '%';
+    if (ph) ph.textContent = phaseText(expP(x));
   });
 }
 
@@ -293,7 +314,7 @@ document.addEventListener('click', e => {
     if (t === 'raids' && !S.lv.bar) { toast('Откроется после постройки Казарм'); return; }
     T = t; pick = null; if (t === 'raids') news = false; sfx('tap');
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b === nb));
-    render(); $('#view').scrollTop = 0; return;
+    render(); $('#view').scrollTop = 0; if (t === 'raids') WM().resize(); return;
   }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
@@ -337,7 +358,7 @@ document.addEventListener('click', e => {
   } else if (a === 'close') { $('#sheet').hidden = true; save(); }
   else if (a === 'reset') {
     if (confirm('Стереть весь прогресс и начать заново?')) {
-      const set = S.set; localStorage.removeItem(KEY); fresh(); S.set = set; pick = null; news = false; T = 'outpost'; selB = defaultSel(); window.Game.Map.setSelected(selB);
+      const set = S.set; localStorage.removeItem(KEY); fresh(); S.set = set; pick = null; news = false; T = 'outpost'; selB = defaultSel(); window.Game.Map.setSelected(selB); WM().setSelected(selE);
       document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'outpost'));
       $('#sheet').hidden = true; save(); render();
     }
@@ -350,6 +371,7 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { e.cu
 }));
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 window.addEventListener('pagehide', save);
+window.addEventListener('resize', () => { if (T === 'raids') WM().resize(); });
 
 /* ---------- запуск ---------- */
 (function init() {
@@ -360,6 +382,11 @@ window.addEventListener('pagehide', save);
     onSelect: k => { selB = k; pick = null; sfx('tap'); window.Game.Map.setSelected(k); render(); }
   });
   window.Game.Map.setSelected(selB);
+  WM().init({
+    wrap: $('#wmapwrap'), canvas: $('#wmap'), section: $('#raids'), getState: () => S,
+    onSelect: i => { selE = i; sfx('tap'); WM().setSelected(i); render(); }
+  });
+  WM().setSelected(selE);
   if (had) {
     const n = Math.min(1800, Math.floor((Date.now() - S.t) / 1000));
     for (let i = 0; i < n; i++) tick(true);

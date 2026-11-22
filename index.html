@@ -4,8 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#14110f">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>Пепельный Аванпост</title>
-<link rel="stylesheet" href="style.css">
+<script>
+/* Метка времени: каждый запуск грузит свежие файлы без ручной смены версий */
+var BUILD_TS = Date.now();
+document.write('<link rel="stylesheet" href="style.css?v=' + BUILD_TS + '">');
+</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -32,6 +39,7 @@
     <div id="mapwrap"><canvas id="map" aria-label="Карта Аванпоста: коснитесь здания или фундамента"></canvas></div>
     <div id="bcard"></div>
   </section>
+  <section id="raids" hidden><div id="wmapwrap"><canvas id="wmap" aria-label="Карта вылазок: коснитесь локации"></canvas></div><div id="rcard"></div></section>
   <main id="view" hidden></main>
   <nav id="nav">
     <button data-tab="outpost" class="on"><svg class="ic"><use href="#i-hall"/></svg><span>Аванпост</span></button>
@@ -51,9 +59,15 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="data.js"></script>
-<script src="audio.js"></script>
-<script src="map.js"></script>
-<script src="game.js"></script>
+<script>
+/* Строгий порядок: data.js -> audio.js -> map.js -> worldmap.js -> game.js.
+   Скрипты подключаются синхронно (каждый выполняется только после загрузки предыдущего). */
+(function () {
+  var files = ['data.js', 'audio.js', 'map.js', 'worldmap.js', 'game.js'];
+  for (var i = 0; i < files.length; i++) {
+    document.write('<script src="' + files[i] + '?v=' + BUILD_TS + '"><\/script>');
+  }
+})();
+</script>
 </body>
 </html>
