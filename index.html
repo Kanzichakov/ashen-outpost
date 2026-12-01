@@ -8,7 +8,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="format-detection" content="telephone=no">
+  <meta name="application-name" content="Неоновый Ломбард">
+  <meta name="apple-mobile-web-app-title" content="Ломбард">
   <title>Неоновый Ломбард</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -64,17 +69,35 @@
       <div class="view" id="viewTerminal">
 
       <section class="card press-card" id="pressCard">
-        <button class="press" id="pressBtn" type="button" aria-label="Пресс: нажмите, чтобы получить кредиты">
-          <svg class="press__ring" viewBox="0 0 100 100" aria-hidden="true">
-            <circle class="press__track" cx="50" cy="50" r="46"/>
-            <circle class="press__progress" id="pressRing" cx="50" cy="50" r="46" pathLength="100"/>
-          </svg>
-          <span class="press__core">
-            <span class="press__grooves" aria-hidden="true"></span>
-            <span class="press__title">ПРЕСС</span>
-            <span class="press__level">Ур. <b id="pressLevel">1</b></span>
-          </span>
-        </button>
+        <div class="press-col">
+          <button class="press" id="pressBtn" type="button" aria-label="Пресс: нажмите, чтобы получить кредиты">
+            <svg class="press__ring" viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="press__track" cx="50" cy="50" r="46"/>
+              <circle class="press__progress" id="pressRing" cx="50" cy="50" r="46" pathLength="100"/>
+            </svg>
+            <span class="press__core">
+              <span class="press__grooves" aria-hidden="true"></span>
+              <span class="press__title">ПРЕСС</span>
+              <span class="press__level">Ур. <b id="pressLevel">1</b></span>
+              <!-- Бафф импульса: обратный отсчёт прямо на прессе -->
+              <span class="press__buff" aria-hidden="true">
+                <span class="press__buff-row"><b>×2</b> <span id="buffTime">3:00</span></span>
+                <span class="press__buff-bar"><i id="buffBar"></i></span>
+              </span>
+            </span>
+            <span class="press__chips" id="pressChips" aria-hidden="true"></span>
+          </button>
+
+          <!-- Бесплатный импульс: заряд раз в 2 часа -->
+          <div class="pulse-wrap" id="pulseWrap" aria-hidden="true">
+            <div class="pulse-inner">
+              <button class="pulse is-wait" id="pulseBtn" type="button" tabindex="-1" aria-disabled="true">
+                <span class="pulse__title" id="pulseTitle">Импульс</span>
+                <span class="pulse__sub" id="pulseSub">2:00:00</span>
+              </button>
+            </div>
+          </div>
+        </div>
 
         <div class="press-info">
           <div class="stat">
@@ -111,7 +134,7 @@
           <div class="relic-inner">
             <div class="relics">
               <span class="relics__label">Реликвии</span>
-              <div class="relics__slots" id="relicSlots"><!-- 3 кнопки создаются в main.js --></div>
+              <div class="relics__slots" id="relicSlots"><!-- 3–5 кнопок создаются в main.js --></div>
             </div>
           </div>
         </div>
@@ -175,7 +198,28 @@
             <span class="collection__count" id="collCount">0/8</span>
           </div>
           <div class="collection__grid" id="collGrid"></div>
-          <div class="collection__hint">Нажмите на реликвию, чтобы надеть или снять</div>
+          <!-- Витрина: название, редкость, уровень и эффект выбранной реликвии -->
+          <div class="rdetail" id="relicDetail" aria-live="polite"></div>
+        </section>
+
+        <!-- Перезагрузка Сети (Престиж): появляется после 50 000 ₵ за всё время -->
+        <section class="card prestige" id="prestigeCard" hidden>
+          <div class="prestige__head">
+            <span class="prestige__title">Перезагрузка Сети</span>
+            <span class="prestige__chips" id="prChips">◈ 0</span>
+          </div>
+          <p class="prestige__text" id="prText"></p>
+          <div class="prestige__rows">
+            <div class="prow"><span>Награда сейчас</span><b class="is-chip" id="prReward">—</b></div>
+            <div class="prow"><span>Бонус к доходу и выигрышам</span><b id="prBonus">+0%</b></div>
+            <div class="prow"><span>Следующий ◈</span><b id="prNext">0 / 25 тыс. ₵</b></div>
+            <div class="prow"><span>Следующий слот</span><b id="prSlots">—</b></div>
+          </div>
+          <button class="btn-prestige is-locked" id="prBtn" type="button">
+            <span class="btn-prestige__label" id="prBtnLabel">Перезагрузить сеть</span>
+            <span class="btn-prestige__sub" id="prBtnSub"></span>
+          </button>
+          <div class="prestige__keep" id="prKeep"></div>
         </section>
       </div>
 
@@ -227,6 +271,9 @@
     </div>
   </div>
 
+  <!-- Мягкая вспышка при перезагрузке -->
+  <div class="prestige-fx" id="prestigeFx" aria-hidden="true"></div>
+
   <!-- Слой всплывающих цифр -->
   <div class="fx-layer" id="fxLayer" aria-hidden="true"></div>
 
@@ -241,5 +288,44 @@
   <script src="storage.js"></script>
   <script src="slots.js"></script>
   <script src="main.js"></script>
+
+  <!-- PWA: регистрация Service Worker и автообновление -->
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+
+      // Была ли страница уже под управлением воркера (чтобы не перезагружаться при самой первой установке)
+      var hadController = !!navigator.serviceWorker.controller;
+      var reloading = false;
+
+      // Новая версия воркера взяла управление -> один раз перезагружаем страницу
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController) { hadController = true; return; }
+        if (reloading) return;
+        reloading = true;
+        window.location.reload();
+      });
+
+      window.addEventListener('load', function () {
+        navigator.serviceWorker
+          .register('./sw.js', { updateViaCache: 'none' })
+          .then(function (registration) {
+            registration.update();
+
+            // Проверка обновлений при возвращении в приложение
+            document.addEventListener('visibilitychange', function () {
+              if (document.visibilityState === 'visible') registration.update();
+            });
+            window.addEventListener('focus', function () { registration.update(); });
+
+            // И периодически, пока игра открыта
+            setInterval(function () { registration.update(); }, 30 * 60 * 1000);
+          })
+          .catch(function (err) {
+            console.warn('Service Worker не зарегистрирован:', err);
+          });
+      });
+    })();
+  </script>
 </body>
 </html>

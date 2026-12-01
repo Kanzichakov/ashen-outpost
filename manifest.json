@@ -1,0 +1,23 @@
+{
+  "name": "Неоновый Ломбард",
+  "short_name": "Ломбард",
+  "description": "Неоновый Ломбард — кликер-идлер в стиле дорогого неона. Играйте офлайн, прогресс сохраняется на устройстве.",
+  "lang": "ru",
+  "dir": "ltr",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111318",
+  "theme_color": "#111318",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

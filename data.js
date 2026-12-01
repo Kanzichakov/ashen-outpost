@@ -7,7 +7,7 @@
   'use strict';
 
   var GAME_DATA = {
-    version: 3,
+    version: 4,
     title: 'Неоновый Ломбард',
 
     currency: {
@@ -37,6 +37,38 @@
       upgradeCostGrowth: 1.6,    // рост цены за уровень
       maxLevel: 250,
       cycleSeconds: 1.5          // визуальный цикл кольца пресса
+    },
+
+    /* ---------- Бесплатный импульс (Этап 4) ----------
+       Раз в cooldownMs: +shards ✦ и бафф ×buffMult к пассивному доходу
+       и тапу пресса на buffMs. Время хранится как Date.now() в сохранении. */
+    pulse: {
+      cooldownMs: 2 * 60 * 60 * 1000,  // 2 часа до следующего заряда
+      buffMs: 3 * 60 * 1000,           // бафф длится 3 минуты
+      buffMult: 2,                     // ×2 к доходу пресса и тапу
+      shards: 50,                      // Осколки Эфира за активацию
+      revealAfterSpins: 2              // виджет появляется после N спинов
+    },
+
+    /* ---------- «Перезагрузка Сети» — Престиж (Этап 4) ----------
+       Награда = floor(sqrt(заработано за забег / divisor)) Чипов Взлома.
+       Каждый чип навсегда даёт +chipBonus к доходу пресса и выигрышам слотов.
+       Сбрасываются: кредиты, уровень пресса, ставка. Сохраняются: реликвии,
+       их уровни, Осколки Эфира, Чипы Взлома.
+       Блок открывается, когда игрок заработал за всё время unlockEarned ₵. */
+    prestige: {
+      sign: '◈',
+      name: 'Чип Взлома',
+      unlockEarned: 50000,       // за всё время — показываем блок
+      divisor: 25000,            // reward = floor(sqrt(runEarned / divisor))
+      minReward: 1,              // минимум чипов для перезагрузки
+      chipBonus: 0.25,           // +25% за каждый чип
+      confirmMs: 4000,           // окно второго нажатия «Подтвердить»
+      // сколько перезагрузок нужно, чтобы открыть дополнительный слот реликвий
+      slotUnlocks: [
+        { prestiges: 1, slot: 4 },
+        { prestiges: 3, slot: 5 }
+      ]
     },
 
     /* ---------- Спин ---------- */
@@ -176,7 +208,7 @@
        Сила каждой реликвии растёт на levelBonus (+20% от базы) за уровень. */
     relics: {
       enabled: true,
-      maxEquipped: 3,
+      maxEquipped: 3,            // базовое число слотов; 4-й и 5-й дают перезагрузки (см. prestige.slotUnlocks)
       levelBonus: 0.2,           // +20% от базового бонуса за каждый уровень выше 1-го
       maxRespinChance: 0.8,      // потолок шанса ре-спина
       respinDelayMs: 1100,       // пауза перед бесплатным спином
@@ -286,7 +318,7 @@
       pityLabel: 'До гарантированной Редкой/Эпической',
       pityReady: 'Следующий кейс — Редкая или выше',
       collectionTitle: 'Коллекция',
-      collectionHint: 'Нажмите на реликвию, чтобы надеть или снять',
+      collectionHint: 'Нажмите на реликвию — название, уровень и эффект',
       sheetTitle: 'Реликвии',
       sheetEmpty: 'Пока пусто. Откройте кейс на вкладке «Кейсы».',
       equip: 'Надеть',
@@ -296,7 +328,26 @@
       dupRelic: 'Дубликат',
       maxRelic: 'Максимальный уровень',
       equippedNote: 'Установлена в слот',
-      refundNote: 'Возврат'
+      refundNote: 'Возврат',
+
+      /* --- Этап 4: импульс --- */
+      pulseReady: 'Импульс готов',
+      pulseWait: 'Импульс',
+
+      /* --- Этап 4: престиж --- */
+      prestigeTitle: 'Перезагрузка Сети',
+      prestigeRewardLabel: 'Награда сейчас',
+      prestigeBonusLabel: 'Бонус к доходу и выигрышам',
+      prestigeNextLabel: 'Следующий ◈',
+      prestigeSlotLabel: 'Следующий слот',
+      prestigeBtn: 'Перезагрузить сеть',
+      prestigeConfirm: 'Подтвердить перезагрузку',
+      prestigeConfirmSub: 'Сбросятся кредиты, пресс и ставка',
+      prestigeLocked: 'Пока недоступно',
+      prestigeKeep: 'Остаются: реликвии и их уровни, ✦ Осколки, ◈ Чипы',
+      prestigeDone: 'Сеть перезагружена',
+      prestigeUnlockedToast: 'Открыта «Перезагрузка Сети»',
+      prestigeUnlockedSub: 'Вкладка «Кейсы» — карточка внизу'
     }
   };
 
@@ -317,6 +368,19 @@
     spinCost: function (level) {
       var s = GAME_DATA.spin;
       return Math.round(s.baseCost * Math.pow(s.costGrowth, level - 1));
+    },
+    /* Чипы Взлома за заработанное в текущем забеге */
+    prestigeReward: function (runEarned) {
+      var p = GAME_DATA.prestige;
+      return Math.max(0, Math.floor(Math.sqrt(Math.max(0, runEarned) / p.divisor)));
+    },
+    /* Сколько нужно заработать за забег, чтобы получить chips чипов */
+    prestigeNeed: function (chips) {
+      return GAME_DATA.prestige.divisor * chips * chips;
+    },
+    /* Множитель дохода пресса и выигрышей от Чипов Взлома */
+    prestigeMult: function (chips) {
+      return 1 + GAME_DATA.prestige.chipBonus * Math.max(0, chips);
     }
   };
 

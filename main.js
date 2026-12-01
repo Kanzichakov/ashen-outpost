@@ -1,7 +1,8 @@
 /* =========================================================
    Неоновый Ломбард — main.js
    window.GameApp — игровой цикл, пресс, спины, интерфейс,
-   онбординг и сохранения. Подключается последним.
+   онбординг, сохранения, импульс и Перезагрузка Сети (Этап 4).
+   Подключается последним.
    ========================================================= */
 (function () {
   'use strict';
@@ -80,6 +81,25 @@
     }
   }
 
+  /* Сколько слотов реликвий доступно при заданном числе перезагрузок:
+     базовые (maxEquipped) + по одному за каждую достигнутую ступень. */
+  function slotCount(prestiges) {
+    var n = D.relics.maxEquipped;
+    D.prestige.slotUnlocks.forEach(function (u) { if (prestiges >= u.prestiges) n++; });
+    return n;
+  }
+
+  /* 7200000 мс → «2:00:00»; если часов нет — «2:41» */
+  function fmtClock(ms) {
+    var total = Math.max(0, Math.ceil(ms / 1000));
+    var h = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var s = total % 60;
+    var mm = h > 0 && m < 10 ? '0' + m : String(m);
+    var ss = s < 10 ? '0' + s : String(s);
+    return (h > 0 ? h + ':' : '') + mm + ':' + ss;
+  }
+
   /* ---------- Игра ---------- */
 
   var GameApp = {
@@ -99,6 +119,10 @@
     claiming: false,
     view: 'terminal',
     opening: false,   // идёт анимация открытия кейса
+    buffShown: false, // строка баффа на карточке пресса сейчас раскрыта
+    selectedRelic: null, // реликвия, выбранная в витрине коллекции
+    prArmed: false,   // первое нажатие «Перезагрузить» сделано, ждём подтверждения
+    prArmTimer: 0,
     _loop: null,
 
     defaultState: function () {
@@ -125,6 +149,14 @@
         pity: 0,                // кейсов подряд без Редкой+
         casesOpened: 0,
         quantumCount: 0,        // счётчик спинов для «Квантового резонатора»
+        hackChips: 0,           // Чипы Взлома (◈): постоянный бонус Престижа
+        prestigeCount: 0,       // сколько раз выполнена «Перезагрузка Сети»
+        runEarned: 0,           // заработано за текущий забег — от него считается награда
+        prestigeUnlocked: false,// блок перезагрузки открыт (50 000 ₵ за всё время)
+        prestigeSeen: false,    // игрок уже заходил в «Кейсы» после открытия блока
+        pulseUnlocked: false,   // виджет импульса показан
+        pulseReadyAt: 0,        // Date.now(): когда импульс снова готов
+        buffUntil: 0,           // Date.now(): когда заканчивается бафф ×2
         createdAt: Date.now()
       };
     },
@@ -184,7 +216,11 @@
         'shards', 'shardsValue', 'tabsWrap', 'tabs', 'tabThumb', 'tabTerm', 'tabCases', 'casesDot',
         'relicWrap', 'relicSlots', 'viewTerminal', 'cases', 'caseCard', 'caseBack', 'caseResult',
         'caseBtn', 'caseBtnLabel', 'caseCost', 'pityLabel', 'pityValue', 'pityBar',
-        'collGrid', 'collCount', 'sheet', 'sheetBackdrop', 'sheetClose', 'sheetList', 'app'
+        'collGrid', 'collCount', 'sheet', 'sheetBackdrop', 'sheetClose', 'sheetList', 'app',
+        'pressChips', 'buffTime', 'buffBar',
+        'pulseWrap', 'pulseBtn', 'pulseTitle', 'pulseSub', 'relicDetail',
+        'prestigeCard', 'prChips', 'prText', 'prReward', 'prBonus', 'prNext', 'prSlots',
+        'prBtn', 'prBtnLabel', 'prBtnSub', 'prKeep', 'prestigeFx'
       ];
       for (var i = 0; i < ids.length; i++) this.els[ids[i]] = byId(ids[i]);
       this.els.topbar = document.querySelector('.topbar');
@@ -243,9 +279,10 @@
       if (!isFinite(st.offlinePending) || st.offlinePending < 0) st.offlinePending = 0;
       if (!isFinite(st.offlineSeconds) || st.offlineSeconds < 0) st.offlineSeconds = 0;
       st.version = D.version;
+      st.prestigeCount = Math.max(0, Math.floor(st.prestigeCount) || 0);
       st.relics = st.relics.filter(function (id, i, a) {
         return st.relicLevels[id] && a.indexOf(id) === i;
-      }).slice(0, D.relics.maxEquipped);
+      }).slice(0, slotCount(st.prestigeCount));
       if (!isFinite(st.shards) || st.shards < 0) st.shards = 0;
       st.shards = Math.floor(st.shards);
       st.pity = Math.max(0, Math.min(D.cases.pityThreshold - 1, Math.floor(st.pity) || 0));
@@ -253,6 +290,21 @@
       st.quantumCount = Math.max(0, Math.floor(st.quantumCount) || 0);
       if (st.shards >= 1) st.shardsUnlocked = true;
       if (st.casesOpened > 0 || st.shards >= D.cases.unlockShards) st.tabsUnlocked = true;
+
+      // --- Этап 4: престиж и импульс ---
+      var nowMs = Date.now();
+      if (!isFinite(st.totalEarned) || st.totalEarned < 0) st.totalEarned = 0;
+      // старое сохранение без забегов: считаем, что весь прогресс — один забег
+      if (!saved || !saved.state || typeof saved.state.runEarned !== 'number') st.runEarned = st.totalEarned;
+      if (!isFinite(st.runEarned) || st.runEarned < 0) st.runEarned = 0;
+      st.hackChips = Math.max(0, Math.floor(st.hackChips) || 0);
+      if (st.prestigeCount > 0 || st.totalEarned >= D.prestige.unlockEarned) st.prestigeUnlocked = true;
+      if (st.spins >= D.pulse.revealAfterSpins) st.pulseUnlocked = true;
+      // защита от перевода часов вперёд: таймеры не длиннее своего максимума
+      if (!isFinite(st.pulseReadyAt) || st.pulseReadyAt < 0) st.pulseReadyAt = 0;
+      if (st.pulseReadyAt > nowMs + D.pulse.cooldownMs) st.pulseReadyAt = nowMs + D.pulse.cooldownMs;
+      if (!isFinite(st.buffUntil) || st.buffUntil < 0) st.buffUntil = 0;
+      if (st.buffUntil > nowMs + D.pulse.buffMs) st.buffUntil = nowMs + D.pulse.buffMs;
       this.state = st;
     },
 
@@ -268,6 +320,18 @@
     },
 
     /* ===== Модификаторы (реликвии) ===== */
+
+    slotCount: function () { return slotCount(this.state.prestigeCount); },
+
+    /* Чипы Взлома: +25% к доходу пресса и выигрышам слотов за каждый ◈ */
+    prestigeMult: function () {
+      return D.formulas.prestigeMult(this.state.hackChips);
+    },
+
+    /* Бафф импульса: ×2 к пассивному доходу и тапу, пока не истёк */
+    buffActive: function () { return this.state.buffUntil > Date.now(); },
+    buffLeftMs: function () { return Math.max(0, this.state.buffUntil - Date.now()); },
+    buffMult: function () { return this.buffActive() ? D.pulse.buffMult : 1; },
 
     relicDef: function (id) {
       var pool = D.relics.pool;
@@ -325,13 +389,16 @@
 
     /* ===== Экономика ===== */
 
-    incomePerSec: function (level) {
+    /* raw = true — без баффа импульса (для офлайн-дохода) */
+    incomePerSec: function (level, raw) {
       var lv = level || this.state.pressLevel;
-      return D.formulas.pressIncome(lv) * this.mod('incomeMult');
+      return D.formulas.pressIncome(lv) * this.mod('incomeMult') * this.prestigeMult() *
+        (raw ? 1 : this.buffMult());
     },
 
     tapValue: function () {
-      return D.formulas.pressTap(this.state.pressLevel) * this.mod('tapMult');
+      return D.formulas.pressTap(this.state.pressLevel) * this.mod('tapMult') *
+        this.prestigeMult() * this.buffMult();
     },
 
     betMult: function () {
@@ -361,6 +428,7 @@
       if (!(n > 0)) return;
       this.state.credits += n;
       this.state.totalEarned += n;
+      this.state.runEarned += n;
     },
 
     /* ===== События ===== */
@@ -421,8 +489,16 @@
       e.caseBtn.addEventListener('click', function () { self.openCase(); });
       e.collGrid.addEventListener('click', function (ev) {
         var t = ev.target.closest ? ev.target.closest('[data-id]') : null;
+        if (t) self.selectRelic(t.getAttribute('data-id'));
+      });
+      e.relicDetail.addEventListener('click', function (ev) {
+        var t = ev.target.closest ? ev.target.closest('[data-id]') : null;
         if (t) self.toggleEquip(t.getAttribute('data-id'));
       });
+
+      // импульс и перезагрузка
+      e.pulseBtn.addEventListener('click', function () { self.activatePulse(); });
+      e.prBtn.addEventListener('click', function () { self.onPrestigeBtn(); });
 
       // выбор реликвий
       e.sheetClose.addEventListener('click', function () { self.closeSheet(); });
@@ -559,7 +635,7 @@
       if (res.totalMult > 0) {
         // cost уже включает множитель ставки — выигрыш умножается автоматически;
         // бонус символа (×2 у Микрочипа) уже внутри res.totalMult
-        var payout = Math.max(1, Math.round(cost * res.totalMult * this.mod('payoutMult')));
+        var payout = Math.max(1, Math.round(cost * res.totalMult * this.mod('payoutMult') * this.prestigeMult()));
         this.addCredits(payout);
         if (payout > this.state.bestWin) this.state.bestWin = payout;
 
@@ -748,7 +824,7 @@
       slot.style.width = '';
       var overflow = stage.scrollHeight - stage.clientHeight;
       if (overflow > 0) {
-        slot.style.width = Math.max(150, slot.offsetWidth - overflow - 2) + 'px';
+        slot.style.width = Math.max(136, slot.offsetWidth - overflow - 2) + 'px';
       }
       Slot.measure();
     },
@@ -805,6 +881,12 @@
         this.els.shards.classList.remove('no-anim');
       }
       if (this.state.tabsUnlocked) this.openTabs(true);
+      if (this.state.pulseUnlocked) this.openPulse(true);
+      if (this.state.buffUntil > Date.now()) {
+        this.buffShown = true;
+        this.setBuffUi(true);
+      }
+      if (this.state.prestigeUnlocked) this.els.prestigeCard.hidden = false;
       if (this.state.spins === 0) this.els.spinBtn.classList.add('is-pulsing');
       else this.els.spinBtn.classList.remove('is-pulsing');
     },
@@ -836,7 +918,7 @@
     handleOffline: function (since) {
       var s = this.state;
       if (since) {
-        var res = Store.computeOffline(since, this.incomePerSec(), D.balance.offline);
+        var res = Store.computeOffline(since, this.incomePerSec(null, true), D.balance.offline);
         if (res.credits >= 1) {
           s.offlinePending += res.credits;
           s.offlineSeconds = Math.min(D.balance.offline.capSeconds, s.offlineSeconds + res.seconds);
@@ -1012,6 +1094,7 @@
       if (v === this.view || !this.state.tabsUnlocked) return;
       var e = this.els;
       this.view = v;
+      if (v === 'cases') this.state.prestigeSeen = true;
       e.app.setAttribute('data-view', v);
       e.viewTerminal.hidden = v !== 'terminal';
       e.cases.hidden = v !== 'cases';
@@ -1066,16 +1149,26 @@
       return parts.join(' · ');
     },
 
+    /* Число слотов зависит от перезагрузок (3 → 4 → 5), поэтому строится заново */
     buildRelicSlots: function () {
       var self = this;
       var box = this.els.relicSlots;
-      for (var i = 0; i < D.relics.maxEquipped; i++) {
+      var n = this.slotCount();
+      var had = this.els.relicBtns.length;
+      var focusable = this.state.tabsUnlocked ? '0' : '-1';
+      box.innerHTML = '';
+      box.setAttribute('data-count', String(n));
+      this.els.relicBtns = [];
+      for (var i = 0; i < n; i++) {
         (function (i) {
           var b = document.createElement('button');
           b.type = 'button';
-          b.className = 'relic-slot';
-          b.setAttribute('tabindex', '-1');
+          b.className = 'relic-slot' + (had > 0 && i >= had ? ' is-new' : '');
+          b.setAttribute('tabindex', focusable);
           b.addEventListener('click', function () { self.onRelicSlot(i); });
+          b.addEventListener('animationend', function (ev) {
+            if (ev.animationName === 'slotUnlock') b.classList.remove('is-new');
+          });
           box.appendChild(b);
           self.els.relicBtns.push(b);
         })(i);
@@ -1161,7 +1254,7 @@
       if (i !== -1) {
         s.relics.splice(i, 1);
       } else {
-        if (s.relics.length >= D.relics.maxEquipped) {
+        if (s.relics.length >= this.slotCount()) {
           Sound.error();
           this.vibrate([10, 40, 10]);
           this.showToast(D.texts.slotsFull, '', 2400);
@@ -1202,11 +1295,60 @@
         count++;
         var rar = self.rarityOf(d);
         var on = s.relics.indexOf(d.id) !== -1;
-        return '<button type="button" class="tile' + (on ? ' is-eq' : '') + '" data-id="' + d.id + '"' +
+        var sel = self.selectedRelic === d.id;
+        return '<button type="button" class="tile' + (on ? ' is-eq' : '') + (sel ? ' is-sel' : '') + '" data-id="' + d.id + '"' +
           ' style="--rc:' + rar.color + ';--rg:' + hexA(rar.color, 0.42) + '" aria-label="' + d.name + ', ур. ' + lv + '">' +
           self.relicSvg(d) + '<span class="tile__lv">' + lv + '</span></button>';
       }).join('');
       this.els.collCount.textContent = count + '/' + D.relics.pool.length;
+      this.renderRelicDetail();
+    },
+
+    /* Нажатие на открытую реликвию в сетке — показать её плашку под сеткой */
+    selectRelic: function (id) {
+      if (!this.state.relicLevels[id]) return;
+      this.selectedRelic = id;
+      Sound.select(1);
+      this.vibrate(6);
+      this.renderCollection();
+      this.restartAnim(this.els.relicDetail, 'is-in');
+    },
+
+    /* Витрина: название, редкость, уровень, точный эффект + что даст след. уровень */
+    renderRelicDetail: function () {
+      var el = this.els.relicDetail;
+      var s = this.state;
+      var t = D.texts;
+      var id = this.selectedRelic;
+      var def = id && s.relicLevels[id] ? this.relicDef(id) : null;
+      if (!def) {
+        this.selectedRelic = null;
+        el.classList.remove('has-relic');
+        el.innerHTML = '<div class="rdetail__empty">' + t.collectionHint + '</div>';
+        return;
+      }
+      var lv = s.relicLevels[id];
+      var max = D.cases.maxRelicLevel;
+      var rar = this.rarityOf(def);
+      var on = s.relics.indexOf(id) !== -1;
+      this.setRarityVars(el, def);
+      el.classList.add('has-relic');
+      var next = lv < max
+        ? 'Ур. ' + (lv + 1) + ': ' + this.describeRelic(def, lv + 1)
+        : t.maxRelic;
+      el.innerHTML =
+        '<div class="rdetail__main">' +
+          '<div class="rdetail__icon">' + this.relicSvg(def) + '</div>' +
+          '<div class="rdetail__body">' +
+            '<div class="rdetail__top"><span class="rdetail__name">' + def.name + '</span>' +
+              '<span class="rdetail__lv">Ур. ' + lv + '/' + max + '</span></div>' +
+            '<div class="rdetail__rar">' + rar.name + '</div>' +
+            '<div class="rdetail__desc">' + this.describeRelic(def, lv) + '</div>' +
+            '<div class="rdetail__next">' + next + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="rdetail__btn' + (on ? ' is-on' : '') + '" data-id="' + id + '">' +
+          (on ? t.unequip : t.equip) + ' · ' + s.relics.length + '/' + this.slotCount() + '</button>';
     },
 
     rollRarity: function (guaranteed) {
@@ -1259,7 +1401,7 @@
       else { s.shards += C.maxLevelRefund; kind = 'max'; }
 
       var autoEquipped = false;
-      if (kind === 'new' && s.relics.length < D.relics.maxEquipped) {
+      if (kind === 'new' && s.relics.length < this.slotCount()) {
         s.relics.push(def.id);
         autoEquipped = true;
       }
@@ -1291,6 +1433,7 @@
         return wait(950);
       }).then(function () {
         self.showCaseResult(def, kind, autoEquipped);
+        self.selectedRelic = def.id;
         self.renderCollection();
         self.renderRelicSlots();
         self.opening = false;
@@ -1340,7 +1483,270 @@
       this.setClass('pready', e.pityBar, 'is-ready', ready);
       this.setClass('casepoor', e.caseBtn, 'is-poor', s.shards < C.cost);
       this.setText('casebtn', e.caseBtnLabel, s.casesOpened > 0 ? D.texts.caseOpenMore : D.texts.caseOpen);
-      this.setClass('dot', e.casesDot, 'is-on', s.shards >= C.cost && this.view !== 'cases');
+      this.setClass('dot', e.casesDot, 'is-on',
+        (s.shards >= C.cost || (s.prestigeUnlocked && !s.prestigeSeen)) && this.view !== 'cases');
+      this.renderPrestige(s);
+    },
+
+    /* ===== Бесплатный импульс ===== */
+
+    /* Виджет раскрывается под кругом пресса, круг чуть уменьшается */
+    openPulse: function (instant) {
+      var w = this.els.pulseWrap;
+      var card = this.els.pressCard;
+      if (instant) { w.classList.add('no-anim'); card.classList.add('no-anim'); }
+      w.classList.add('is-open');
+      card.classList.add('has-pulse');
+      w.setAttribute('aria-hidden', 'false');
+      this.els.pulseBtn.setAttribute('tabindex', '0');
+      if (instant) {
+        void w.offsetHeight;
+        w.classList.remove('no-anim');
+        card.classList.remove('no-anim');
+      } else {
+        var self = this;
+        setTimeout(function () { self.fitLayout(); }, 680);
+      }
+    },
+
+    /* Бафф ×2: отсчёт внутри пресса, кольцо и рамка карточки — изумрудные.
+       Высота карточки не меняется, поэтому раскладка не прыгает. */
+    setBuffUi: function (on) {
+      this.els.pressCard.classList.toggle('is-buffed', on);
+    },
+
+    activatePulse: function () {
+      var s = this.state;
+      var P = D.pulse;
+      var e = this.els;
+      var now = Date.now();
+      if (!s.pulseUnlocked) return;
+      if (now < s.pulseReadyAt) {
+        Sound.error();
+        this.restartAnim(e.pulseBtn, 'is-denied');
+        this.vibrate([10, 40, 10]);
+        return;
+      }
+
+      s.pulseReadyAt = now + P.cooldownMs;
+      s.buffUntil = now + P.buffMs;   // кулдаун (2 ч) длиннее баффа (3 мин) — наложения не бывает
+      s.shards += P.shards;
+      if (!s.shardsUnlocked) {
+        s.shardsUnlocked = true;
+        this.openShards();
+      }
+      this.restartAnim(e.shards, 'is-gain');
+
+      var r = e.pulseBtn.getBoundingClientRect();
+      this.spawnFloat('+' + P.shards + ' ' + D.texts.shardSign, r.left + r.width / 2, r.top, 'shard');
+      Sound.pulse();
+      this.vibrate([12, 40, 18]);
+
+      this.checkTabsUnlock(true);
+      this.render(true);
+      this.save();
+    },
+
+    renderPulse: function (s) {
+      var e = this.els;
+      var t = D.texts;
+      var P = D.pulse;
+      var now = Date.now();
+
+      // бафф на карточке пресса
+      var left = Math.max(0, s.buffUntil - now);
+      var buffOn = left > 0;
+      if (this.buffShown !== buffOn) {
+        this.buffShown = buffOn;
+        this.setBuffUi(buffOn);
+      }
+      if (buffOn) {
+        this.setText('buffTime', e.buffTime, fmtClock(left));
+        var f = Math.min(1, left / P.buffMs);
+        var fk = f.toFixed(3);
+        if (this.ui.buffBar !== fk) {
+          this.ui.buffBar = fk;
+          e.buffBar.style.transform = 'scaleX(' + fk + ')';
+        }
+      }
+
+      // виджет импульса
+      if (!s.pulseUnlocked) return;
+      var wait = s.pulseReadyAt - now;
+      var ready = wait <= 0;
+      this.setClass('pulseReady', e.pulseBtn, 'is-ready', ready);
+      this.setClass('pulseWait', e.pulseBtn, 'is-wait', !ready);
+      if (this.ui.pulseAria !== ready) {
+        this.ui.pulseAria = ready;
+        e.pulseBtn.setAttribute('aria-disabled', ready ? 'false' : 'true');
+      }
+      // готов: «Импульс готов / +50 ✦ и ×2 доход»; ожидание: «Импульс / 1:59:59»
+      var offer = '+' + P.shards + ' ' + t.shardSign + ' и ×' + P.buffMult + ' доход';
+      this.setText('pulseTitle', e.pulseTitle, ready ? t.pulseReady : t.pulseWait);
+      this.setText('pulseSub', e.pulseSub, ready ? offer : fmtClock(wait));
+      if (this.ui.pulseLabel !== ready) {
+        this.ui.pulseLabel = ready;
+        e.pulseBtn.setAttribute('aria-label', ready
+          ? t.pulseReady + ': ' + offer
+          : t.pulseWait);
+      }
+    },
+
+    /* Открытия, не привязанные к конкретному действию: импульс и блок престижа */
+    checkLongTerm: function () {
+      var s = this.state;
+      if (!s.pulseUnlocked && !this.spinning && s.spins >= D.pulse.revealAfterSpins) {
+        s.pulseUnlocked = true;
+        this.openPulse(false);
+        Sound.reveal();
+        this.vibrate(12);
+        this.save();
+      }
+      if (!s.prestigeUnlocked && s.totalEarned >= D.prestige.unlockEarned) {
+        s.prestigeUnlocked = true;
+        this.els.prestigeCard.hidden = false;
+        this.els.prestigeCard.classList.add('is-new');
+        if (s.tabsUnlocked) {
+          Sound.reveal();
+          this.showToast(D.texts.prestigeUnlockedToast, D.texts.prestigeUnlockedSub, 4200);
+        }
+        this.save();
+      }
+    },
+
+    /* ===== Перезагрузка Сети (Престиж) ===== */
+
+    prestigeReward: function () {
+      return D.formulas.prestigeReward(this.state.runEarned);
+    },
+
+    /* ближайшая ступень, открывающая новый слот реликвий (или null) */
+    nextSlotUnlock: function () {
+      var c = this.state.prestigeCount;
+      var list = D.prestige.slotUnlocks;
+      for (var i = 0; i < list.length; i++) if (list[i].prestiges > c) return list[i];
+      return null;
+    },
+
+    renderPrestige: function (s) {
+      var e = this.els;
+      var t = D.texts;
+      var P = D.prestige;
+      var F = D.formulas;
+      var sign = D.currency.sign;
+      if (e.prestigeCard.hidden === s.prestigeUnlocked) e.prestigeCard.hidden = !s.prestigeUnlocked;
+      if (!s.prestigeUnlocked || this.view !== 'cases') return;
+
+      var reward = this.prestigeReward();
+      var ok = reward >= P.minReward;
+      var chips = s.hackChips;
+      var bonusNow = P.chipBonus * chips;
+      var bonusAfter = P.chipBonus * (chips + reward);
+
+      this.setText('prText', e.prText,
+        'Каждый ' + P.sign + ' навсегда даёт +' + pct(P.chipBonus) + ' к доходу пресса и выигрышам терминала. ' +
+        'Награда считается от заработанного за текущий забег.');
+      this.setText('prChips', e.prChips, P.sign + ' ' + chips);
+      this.setText('prReward', e.prReward, ok ? '+' + reward + ' ' + P.sign : '—');
+      this.setText('prBonus', e.prBonus, '+' + pct(bonusNow) + (ok ? ' → +' + pct(bonusAfter) : ''));
+      this.setText('prNext', e.prNext,
+        fmt(s.runEarned) + ' / ' + fmt(F.prestigeNeed(Math.max(P.minReward, reward + 1))) + ' ' + sign);
+
+      var u = this.nextSlotUnlock();
+      var opensNow = !!u && ok && s.prestigeCount + 1 >= u.prestiges;
+      this.setText('prSlots', e.prSlots, !u ? 'Все слоты открыты'
+        : (opensNow ? u.slot + '-й · откроется сейчас' : u.slot + '-й · ' + u.prestiges + '-я перезагрузка'));
+      this.setClass('prSlotsUp', e.prSlots, 'is-up', opensNow);
+      this.setText('prKeep', e.prKeep, t.prestigeKeep);
+
+      var armed = this.prArmed && ok;
+      this.setClass('prLocked', e.prBtn, 'is-locked', !ok);
+      this.setClass('prArmed', e.prBtn, 'is-armed', armed);
+      if (!ok) {
+        var need = Math.max(0, F.prestigeNeed(P.minReward) - s.runEarned);
+        this.setText('prBtnLabel', e.prBtnLabel, t.prestigeLocked);
+        this.setText('prBtnSub', e.prBtnSub, 'Нужно ещё ' + fmt(need) + ' ' + sign + ' за забег');
+      } else if (armed) {
+        this.setText('prBtnLabel', e.prBtnLabel, t.prestigeConfirm);
+        this.setText('prBtnSub', e.prBtnSub, t.prestigeConfirmSub);
+      } else {
+        this.setText('prBtnLabel', e.prBtnLabel, t.prestigeBtn);
+        this.setText('prBtnSub', e.prBtnSub, '+' + reward + ' ' + P.sign);
+      }
+    },
+
+    /* Двухшаговое нажатие: первое «заряжает», второе подтверждает */
+    onPrestigeBtn: function () {
+      var self = this;
+      var e = this.els;
+      if (this.spinning || this.opening || this.claiming) {
+        Sound.error();
+        return;
+      }
+      if (this.prestigeReward() < D.prestige.minReward) {
+        Sound.error();
+        this.restartAnim(e.prBtn, 'is-denied');
+        this.vibrate([10, 40, 10]);
+        return;
+      }
+      if (!this.prArmed) {
+        this.prArmed = true;
+        clearTimeout(this.prArmTimer);
+        this.prArmTimer = setTimeout(function () {
+          self.prArmed = false;
+          self.render(true);
+        }, D.prestige.confirmMs);
+        Sound.select(2);
+        this.vibrate(8);
+        this.render(true);
+        return;
+      }
+      this.doPrestige();
+    },
+
+    doPrestige: function () {
+      var s = this.state;
+      var P = D.prestige;
+      var k = this.prestigeReward();
+      if (k < P.minReward) return;
+
+      this.prArmed = false;
+      clearTimeout(this.prArmTimer);
+
+      var prevSlots = this.slotCount();
+      s.hackChips += k;
+      s.prestigeCount++;
+
+      // сбрасываются: кредиты, уровень пресса, ставка и накопленное за забег
+      s.credits = D.balance.startCredits;
+      s.pressLevel = 1;
+      s.betIndex = D.bet.defaultIndex;
+      s.runEarned = 0;
+      s.offlinePending = 0;
+      s.offlineSeconds = 0;
+      s.offlineCapped = false;
+      this.creditsHold = 0;
+      this.cycleAcc = 0;
+      this.hideClaim();
+      this.els.prestigeCard.classList.remove('is-new');
+
+      // сохраняются: реликвии и их уровни, Осколки Эфира, Чипы Взлома, импульс
+      var newSlots = this.slotCount();
+      if (newSlots !== prevSlots) this.buildRelicSlots();
+      this.renderRelicSlots();
+      this.renderCollection();
+
+      Sound.prestige();
+      this.vibrate([30, 60, 30, 60, 50]);
+      this.restartAnim(this.els.prestigeFx, 'is-go');
+      this.restartAnim(this.els.pressBtn, 'is-level');
+
+      var sub = 'Бонус +' + pct(P.chipBonus * s.hackChips) + ' к доходу и выигрышам';
+      if (newSlots !== prevSlots) sub += ' · открыт ' + newSlots + '-й слот реликвий';
+      this.showToast(D.texts.prestigeDone + ': +' + k + ' ' + P.sign, sub, 5000);
+
+      this.render(true);
+      this.save();
     },
 
     /* ===== Цикл ===== */
@@ -1366,6 +1772,7 @@
       if (this.uiAcc >= 0.1) {
         this.uiAcc = 0;
         this.checkUnlock();
+        this.checkLongTerm();
         this.render();
       }
 
@@ -1434,7 +1841,10 @@
         });
       }
       this.setText('best', e.bestWin, fmt(s.bestWin));
+      this.setText('pressChips', e.pressChips, s.hackChips > 0 ? D.prestige.sign + ' ' + s.hackChips : '');
+      this.setClass('pressChipsOn', e.pressChips, 'is-on', s.hackChips > 0);
       this.renderMeta(s);
+      this.renderPulse(s);
 
       if (max) {
         this.setText('ucost', e.upgradeCost, t.maxLevel);

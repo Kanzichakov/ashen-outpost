@@ -1888,3 +1888,351 @@ b { font-weight: 700; }
   .shards.is-gain { animation: none; }
   .case.is-flipped { transition-duration: 0.01s; }
 }
+
+/* =========================================================
+   ЭТАП 4 — Импульс, Перезагрузка Сети, витрина реликвий
+   ========================================================= */
+
+/* левая колонка карточки пресса: круг + компактный виджет импульса.
+   Виджет раскрывается под кругом, а круг при этом чуть уменьшается —
+   карточка почти не растёт, терминал не теряет место. */
+.press-col {
+  position: relative;
+  flex: none;
+  width: clamp(100px, 28vw, 120px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.press-col .press {
+  width: 100%;
+  transition: width 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.press-card.has-pulse .press-col .press { width: 88%; }
+.press-card.no-anim .press-col .press { transition: none; }
+@media (max-height: 700px) {
+  .press-col { width: clamp(100px, 26vw, 112px); }
+}
+
+/* ---------- Бафф ×2: обратный отсчёт внутри пресса ---------- */
+
+.press__buff {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--emerald);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.press__buff-row b { color: var(--gold-hi); }
+.press__buff-bar {
+  display: block;
+  width: 34px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.press__buff-bar i {
+  display: block;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--emerald), var(--gold));
+}
+.press-card.is-buffed .press__buff { display: flex; }
+
+/* пока бафф активен — кольцо и рамка карточки светятся изумрудом */
+.press-card.is-buffed { border-color: rgba(0, 230, 118, 0.24); }
+.press-card.is-buffed .press__progress {
+  stroke: var(--emerald);
+  filter: drop-shadow(0 0 4px var(--emerald-glow));
+}
+.press-card.is-buffed .press__core {
+  box-shadow:
+    0 6px 0 #0A0B0F,
+    0 12px 22px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 0 0 1px rgba(0, 230, 118, 0.35);
+}
+.press-card.is-buffed .stat__value--gold { color: var(--gold-hi); }
+
+/* ---------- Виджет импульса ---------- */
+
+.pulse-wrap {
+  align-self: stretch;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.5s ease 0.12s,
+    visibility 0s linear 0.6s;
+}
+.pulse-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.5s ease 0.12s,
+    visibility 0s linear 0s;
+}
+.pulse-wrap.no-anim { transition: none !important; }
+
+/* горизонтальный запас — чтобы свечение не обрезалось */
+.pulse-inner {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  margin: 0 -6px;
+}
+
+.pulse {
+  width: 100%;
+  margin: 8px 0 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 4px;
+  border-radius: 12px;
+  text-align: center;
+  background: linear-gradient(180deg, #22262F 0%, #1C1F28 100%);
+  border: 1px solid var(--line-2);
+  transition: transform 0.08s ease, border-color 0.4s ease, background 0.4s ease;
+}
+.pulse__title {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pulse__sub {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pulse.is-wait { cursor: default; }
+.pulse.is-ready {
+  border-color: rgba(0, 230, 118, 0.45);
+  background: linear-gradient(180deg, #232B2B 0%, #1D2425 100%);
+  animation: pulseGlow 2.8s ease-in-out infinite;
+}
+.pulse.is-ready:active { transform: translateY(1px) scale(0.99); }
+.pulse.is-ready .pulse__title { color: var(--gold-hi); }
+.pulse.is-ready .pulse__sub { font-size: 10px; color: var(--emerald); }
+.pulse.is-denied { animation: shake 0.35s ease; }
+
+@keyframes pulseGlow {
+  0%, 100% {
+    border-color: rgba(0, 230, 118, 0.42);
+    box-shadow: 0 0 8px rgba(0, 230, 118, 0.16);
+  }
+  50% {
+    border-color: rgba(255, 184, 0, 0.5);
+    box-shadow: 0 0 11px rgba(255, 184, 0, 0.2);
+  }
+}
+
+/* ---------- Чипы Взлома на прессе ---------- */
+
+.press__chips {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  z-index: 2;
+  height: 18px;
+  padding: 0 8px;
+  align-items: center;
+  border-radius: 9px;
+  background: #0E1015;
+  border: 1px solid rgba(0, 230, 118, 0.45);
+  color: var(--emerald);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.press__chips.is-on { display: inline-flex; }
+
+/* ---------- Слоты реликвий: 4-й и 5-й ---------- */
+
+.relics__slots[data-count="5"] { gap: 6px; }
+.relics__slots[data-count="5"] .relic-slot { width: 36px; height: 36px; }
+.relic-slot.is-new { animation: slotUnlock 1.6s ease-out 2; }
+
+@keyframes slotUnlock {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 230, 118, 0); border-color: var(--line-2); }
+  45% { box-shadow: 0 0 18px 2px var(--emerald-glow); border-color: var(--emerald); }
+}
+
+/* ---------- Витрина выбранной реликвии ---------- */
+
+.tile.is-sel {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--rc), 0 0 16px var(--rg);
+}
+.tile.is-sel.is-eq {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--rc), 0 0 16px var(--rg), inset 0 0 0 1px rgba(0, 230, 118, 0.55);
+}
+
+.rdetail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.rdetail.has-relic { border-color: var(--rc); box-shadow: 0 0 14px var(--rg); }
+.rdetail.is-in { animation: detailIn 0.35s ease-out; }
+.rdetail__empty { padding: 4px 0; font-size: 12px; color: var(--dim); text-align: center; }
+
+.rdetail__main { display: flex; align-items: flex-start; gap: 12px; }
+.rdetail__icon {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: var(--rc);
+  background: #0E1015;
+  border: 1px solid var(--rc);
+}
+.rdetail__body { flex: 1 1 auto; min-width: 0; }
+.rdetail__top { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+.rdetail__name { font-size: 14px; font-weight: 700; }
+.rdetail__lv { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rdetail__rar { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--rc); }
+.rdetail__desc { margin-top: 4px; font-size: 13px; line-height: 1.4; color: var(--text); }
+.rdetail__next { margin-top: 5px; font-size: 11px; line-height: 1.35; color: var(--dim); }
+.rdetail__btn {
+  width: 100%;
+  height: 38px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold);
+  background: linear-gradient(180deg, #2A2E3A 0%, #22262F 100%);
+  border: 1px solid rgba(255, 184, 0, 0.38);
+  box-shadow: 0 3px 0 #0B0C10;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.rdetail__btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #0B0C10; }
+.rdetail__btn.is-on { color: var(--muted); border-color: var(--line-2); }
+
+@keyframes detailIn {
+  from { opacity: 0.2; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---------- Перезагрузка Сети ---------- */
+
+.prestige {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-color: rgba(255, 184, 0, 0.16);
+}
+.prestige.is-new { animation: newGlowSoft 1.8s ease-in-out 3; }
+.prestige__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.prestige__title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.prestige__chips { font-size: 15px; font-weight: 700; color: var(--emerald); font-variant-numeric: tabular-nums; }
+.prestige__text { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+
+.prestige__rows { display: flex; flex-direction: column; }
+.prow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.prow:last-child { border-bottom: 0; }
+.prow b { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.prow b.is-chip,
+.prow b.is-up { color: var(--emerald); }
+
+.btn-prestige {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 16px;
+  color: var(--gold);
+  background: linear-gradient(180deg, #2A2E3A 0%, #22262F 100%);
+  border: 1px solid rgba(255, 184, 0, 0.38);
+  box-shadow: 0 4px 0 #0B0C10, 0 8px 16px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.3s ease, color 0.3s ease;
+}
+.btn-prestige:active { transform: translateY(2px); box-shadow: 0 2px 0 #0B0C10, 0 4px 10px rgba(0, 0, 0, 0.3); }
+.btn-prestige__label { font-size: 15px; font-weight: 800; letter-spacing: 0.04em; }
+.btn-prestige__sub { font-size: 12px; font-weight: 600; color: var(--emerald); font-variant-numeric: tabular-nums; }
+.btn-prestige.is-locked { color: var(--muted); border-color: var(--line-2); }
+.btn-prestige.is-locked .btn-prestige__sub { color: var(--dim); }
+.btn-prestige.is-armed {
+  color: var(--emerald);
+  border-color: var(--emerald);
+  box-shadow: 0 4px 0 #0B0C10, 0 0 16px var(--emerald-glow), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.btn-prestige.is-armed .btn-prestige__sub { color: var(--muted); }
+.btn-prestige.is-denied { animation: shake 0.35s ease; }
+.prestige__keep { font-size: 11px; color: var(--dim); text-align: center; }
+
+/* ---------- Вспышка перезагрузки ---------- */
+
+.prestige-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(70% 48% at 50% 38%, rgba(0, 230, 118, 0.20), transparent 70%),
+    radial-gradient(90% 60% at 50% 60%, rgba(255, 184, 0, 0.10), transparent 72%);
+}
+.prestige-fx.is-go { animation: prestigeFlash 2.2s ease-out; }
+
+@keyframes prestigeFlash {
+  0%   { opacity: 0; }
+  18%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse.is-ready,
+  .relic-slot.is-new,
+  .prestige.is-new,
+  .rdetail.is-in { animation: none; }
+  .prestige-fx.is-go { animation-duration: 0.01s; }
+  .press-col .press { transition: none; }
+}

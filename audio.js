@@ -268,6 +268,39 @@
       }
     },
 
+    /* Бесплатный импульс: мягкий восходящий «заряд» с лёгким мерцанием */
+    pulse: function () {
+      tone({ freq: 196, slideTo: 392, type: 'sine', dur: 0.45, vol: 0.06, attack: 0.04 });
+      arpeggio([523.25, 659.25, 783.99, 1046.5], { type: 'sine', vol: 0.05, step: 0.07, dur: 0.6, delay: 0.1 });
+      tone({ freq: 2093, type: 'sine', dur: 0.9, vol: 0.016, attack: 0.04, delay: 0.38 });
+      noise({ filter: 'highpass', freq: 5200, dur: 0.4, vol: 0.01, attack: 0.05, delay: 0.2 });
+    },
+
+    /* Перезагрузка Сети: глубокий торжественный аккорд.
+       Низкий «удар» → медленно раскрывающийся аккорд ре мажор (D A D F♯ A D)
+       → тёплая подложка → высокое мерцание в конце. */
+    prestige: function () {
+      var chord = [73.42, 110.0, 146.83, 185.0, 220.0, 293.66];
+      var vols = [0.085, 0.07, 0.06, 0.045, 0.04, 0.03];
+      var i;
+      // глубокий «удар» сети
+      tone({ freq: 98, slideTo: 36.7, type: 'sine', dur: 1.8, vol: 0.2, attack: 0.01 });
+      noise({ filter: 'lowpass', freq: 150, freqTo: 900, q: 0.9, dur: 1.6, vol: 0.07, attack: 0.9 });
+      // аккорд: медленная атака, длинное затухание
+      for (i = 0; i < chord.length; i++) {
+        tone({
+          freq: chord[i], type: i % 2 ? 'triangle' : 'sine',
+          dur: 3.4, vol: vols[i], attack: 0.4 + i * 0.05, delay: i * 0.09
+        });
+      }
+      // тёплая подложка: две слегка расстроенные «пилы» на основном тоне
+      tone({ freq: 73.42, type: 'sawtooth', dur: 3.2, vol: 0.02, attack: 0.6, detune: -7 });
+      tone({ freq: 73.42, type: 'sawtooth', dur: 3.2, vol: 0.02, attack: 0.6, detune: 7 });
+      // верхнее мерцание
+      arpeggio([587.33, 739.99, 880.0, 1174.66], { type: 'sine', vol: 0.035, step: 0.16, dur: 1.7, delay: 1.1 });
+      tone({ freq: 2349.3, type: 'sine', dur: 2.4, vol: 0.014, attack: 0.12, delay: 1.7 });
+    },
+
     /* Сработала реликвия: тихий «звоночек» (gold — особый, green — бонус) */
     relicProc: function (tone_) {
       var g = tone_ === 'gold';
