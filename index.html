@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#111318">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <title>Неоновый Ломбард</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- ВЕРХ: баланс, доход, звук -->
+    <header class="topbar">
+      <div class="wallet">
+        <div class="wallet__brand">Неоновый Ломбард</div>
+        <div class="wallet__value" id="credits">
+          <span id="creditsValue">0</span><span class="wallet__sign">₵</span>
+        </div>
+        <div class="wallet__rate">
+          <span class="wallet__dot" aria-hidden="true"></span>
+          <span id="incomeValue">0,0</span>&nbsp;₵/сек
+        </div>
+      </div>
+
+      <button class="icon-btn" id="soundBtn" type="button" aria-label="Звук" aria-pressed="true">
+        <svg class="icon icon--on" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>
+          <path d="M15.5 9a4 4 0 0 1 0 6"/>
+          <path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>
+        </svg>
+        <svg class="icon icon--off" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>
+          <path d="M16 9.5l5 5M21 9.5l-5 5"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- ЦЕНТР: пресс и слот-терминал -->
+    <main class="stage">
+
+      <section class="card press-card" id="pressCard">
+        <button class="press" id="pressBtn" type="button" aria-label="Пресс: нажмите, чтобы получить кредиты">
+          <svg class="press__ring" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="press__track" cx="50" cy="50" r="46"/>
+            <circle class="press__progress" id="pressRing" cx="50" cy="50" r="46" pathLength="100"/>
+          </svg>
+          <span class="press__core">
+            <span class="press__grooves" aria-hidden="true"></span>
+            <span class="press__title">ПРЕСС</span>
+            <span class="press__level">Ур. <b id="pressLevel">1</b></span>
+          </span>
+        </button>
+
+        <div class="press-info">
+          <div class="stat">
+            <span class="stat__label">За тап</span>
+            <span class="stat__value stat__value--gold" id="tapValue">+2</span>
+          </div>
+          <div class="stat">
+            <span class="stat__label">Пассивно</span>
+            <span class="stat__value stat__value--green" id="pressIncome">+0,8/сек</span>
+          </div>
+
+          <div class="upgrade-wrap" id="upgradeWrap" aria-hidden="true">
+            <div class="upgrade-inner">
+              <button class="btn-upgrade" id="upgradeBtn" type="button" tabindex="-1">
+                <span class="btn-upgrade__title">Улучшить пресс</span>
+                <span class="btn-upgrade__sub">
+                  <span class="btn-upgrade__cost" id="upgradeCost">60 ₵</span>
+                  <span class="btn-upgrade__gain" id="upgradeGain">+0,4/сек</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card terminal" id="terminal">
+        <div class="terminal__head">
+          <span class="terminal__name"><span class="terminal__led" aria-hidden="true"></span>Терминал 3×3</span>
+          <span class="terminal__status" id="slotStatus" data-tone="idle">Онлайн</span>
+        </div>
+
+        <div class="slot" id="slot">
+          <div class="reel" data-reel="0"><div class="reel__strip"></div></div>
+          <div class="reel" data-reel="1"><div class="reel__strip"></div></div>
+          <div class="reel" data-reel="2"><div class="reel__strip"></div></div>
+          <svg class="slot__lines" id="slotLines" viewBox="0 0 300 300" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+
+        <div class="terminal__foot">
+          <span id="linesInfo">5 линий</span>
+          <span>Рекорд: <b id="bestWin">0</b>&nbsp;₵</span>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- НИЗ: главная кнопка -->
+    <footer class="controls">
+      <button class="spin-btn is-pulsing" id="spinBtn" type="button">
+        <span class="spin-btn__label">КРУТИТЬ</span>
+        <span class="spin-btn__price">Ставка <b id="spinCost">10 ₵</b></span>
+      </button>
+    </footer>
+
+  </div>
+
+  <!-- Слой всплывающих цифр -->
+  <div class="fx-layer" id="fxLayer" aria-hidden="true"></div>
+
+  <!-- Мягкое уведомление (офлайн-доход и т.п.) -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <div class="toast__title" id="toastTitle"></div>
+    <div class="toast__sub" id="toastSub"></div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="audio.js"></script>
+  <script src="storage.js"></script>
+  <script src="slots.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
