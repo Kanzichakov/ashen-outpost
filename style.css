@@ -78,6 +78,7 @@ b { font-weight: 700; }
 /* ---------- Каркас ---------- */
 
 .app {
+  position: relative;
   height: 100vh;
   height: 100dvh;
   max-width: 480px;
@@ -465,7 +466,39 @@ b { font-weight: 700; }
   padding: 12px;
 }
 
+.terminal {
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
 .terminal.is-jackpot { animation: jackpot 1.4s ease-out; }
+
+/* крупный выигрыш — короткая плотная тряска */
+.terminal.is-shake { animation: shakeHard 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+.terminal.is-shake.is-jackpot {
+  animation:
+    shakeHard 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97),
+    jackpot 1.4s ease-out;
+}
+
+/* напряжение «почти выиграл»: тревожный янтарь */
+.terminal.is-tension {
+  border-color: rgba(255, 184, 0, 0.35);
+  animation: tensionGlow 0.9s ease-in-out infinite;
+}
+
+.reel.is-tension {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 184, 0, 0.75),
+    inset 0 0 22px rgba(255, 184, 0, 0.16),
+    inset 0 10px 18px rgba(0, 0, 0, 0.45),
+    inset 0 -10px 18px rgba(0, 0, 0, 0.45),
+    0 0 18px rgba(255, 184, 0, 0.28);
+  animation: reelTension 0.6s ease-in-out infinite;
+}
+.reel.is-tension .sym { opacity: 0.85; }
+
+/* пока третий докручивается — первые два чуть приглушены */
+.terminal.is-tension .reel:not(.is-tension) .sym { opacity: 0.55; transition: opacity 0.3s ease; }
 
 .terminal__head,
 .terminal__foot {
@@ -510,6 +543,10 @@ b { font-weight: 700; }
 .terminal__status[data-tone="busy"] { color: var(--gold); }
 .terminal__status[data-tone="win"]  { color: var(--emerald); }
 .terminal__status[data-tone="warn"] { color: #F0B54A; }
+.terminal__status[data-tone="tension"] {
+  color: var(--gold);
+  animation: breathe 0.9s ease-in-out infinite;
+}
 
 .terminal__foot {
   font-size: 11px;
@@ -602,7 +639,22 @@ b { font-weight: 700; }
 .cell.is-win {
   background: radial-gradient(circle at 50% 50%, var(--emerald-soft) 0%, transparent 70%);
 }
-.cell.is-win .sym { animation: winPop 0.9s ease-in-out 2; }
+.cell.is-win .sym {
+  animation:
+    winFlash 0.5s ease-out,
+    winPop 0.9s ease-in-out 0.5s 2;
+}
+/* мягкая вспышка ячейки в момент попадания */
+.cell.is-win::after {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border-radius: 10px;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(0, 230, 118, 0.32) 0%, transparent 65%);
+  opacity: 0;
+  animation: cellFlash 0.7s ease-out;
+}
 
 .slot.has-win .cell:not(.is-win) .sym { opacity: 0.45; }
 
@@ -635,6 +687,115 @@ b { font-weight: 700; }
 .controls {
   flex: none;
   padding-top: 2px;
+}
+
+/* ---------- Множитель ставки (скрыт до онбординга) ---------- */
+
+.bet-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition:
+    grid-template-rows 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.5s ease 0.12s,
+    transform 0.5s ease 0.12s,
+    visibility 0s linear 0.6s;
+}
+
+.bet-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    grid-template-rows 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.5s ease 0.12s,
+    transform 0.5s ease 0.12s,
+    visibility 0s linear 0s;
+}
+
+.bet-wrap.no-anim { transition: none !important; }
+
+.bet-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 5px 5px 5px 14px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.bet__label {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.bet__track {
+  position: relative;
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(var(--count, 4), 1fr);
+  border-radius: 12px;
+  background: var(--inset);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.bet__thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--count, 4));
+  border-radius: 9px;
+  background: linear-gradient(180deg, #2B2F3B 0%, #232731 100%);
+  border: 1px solid rgba(255, 184, 0, 0.42);
+  box-shadow:
+    0 2px 0 #0A0B0F,
+    0 0 14px rgba(255, 184, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transform: translateX(calc(100% * var(--idx, 0)));
+  transition: transform 0.32s cubic-bezier(0.3, 1.25, 0.5, 1);
+  pointer-events: none;
+}
+
+.bet__opt {
+  position: relative;
+  z-index: 1;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.25s ease, transform 0.08s ease, opacity 0.25s ease;
+}
+.bet__opt:active { transform: translateY(2px); }
+.bet__opt.is-active { color: var(--gold); }
+.bet__opt.is-poor:not(.is-active) { opacity: 0.38; }
+
+.bet.is-locked .bet__opt { pointer-events: none; }
+
+.bet.is-new { animation: newGlowSoft 1.6s ease-in-out 2; }
+
+.spin-btn__mult {
+  margin-left: 4px;
+  font-weight: 700;
 }
 
 .spin-btn {
@@ -763,6 +924,139 @@ b { font-weight: 700; }
   text-shadow: 0 0 10px var(--emerald-glow);
 }
 
+/* летящие в баланс монеты */
+.coin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #FFE08A 0%, var(--gold) 45%, #C98F00 100%);
+  box-shadow: 0 0 10px var(--gold-glow), inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  will-change: transform, opacity;
+}
+.coin::after {
+  content: "₵";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: rgba(60, 40, 0, 0.7);
+}
+
+/* ---------- Офлайн-награда «Забрать» ---------- */
+
+.claim {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 92px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 18px;
+  background: rgba(30, 33, 43, 0.97);
+  border: 1px solid rgba(255, 184, 0, 0.22);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-10px) scale(0.98);
+  transition:
+    opacity 0.45s ease,
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s linear 0.5s;
+}
+
+.claim.is-show {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 0.45s ease,
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s linear 0s;
+}
+
+.claim__icon {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--gold);
+}
+.claim__icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.claim__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.claim__title {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claim__amount {
+  margin-top: 1px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--emerald);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claim__btn {
+  flex: none;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #1C1505;
+  background: linear-gradient(180deg, var(--gold-hi) 0%, var(--gold) 60%, #E8A800 100%);
+  box-shadow:
+    0 4px 0 var(--gold-deep),
+    0 8px 18px rgba(255, 184, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.claim__btn:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 2px 0 var(--gold-deep),
+    0 4px 10px rgba(255, 184, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
 /* ---------- Уведомление ---------- */
 
 .toast {
@@ -873,6 +1167,48 @@ b { font-weight: 700; }
   50%      { transform: scale(1.1); filter: drop-shadow(0 0 12px var(--emerald-glow)); }
 }
 
+@keyframes winFlash {
+  0%   { transform: scale(0.92); filter: brightness(2.1) drop-shadow(0 0 16px var(--emerald-glow)); }
+  45%  { transform: scale(1.12); filter: brightness(1.6) drop-shadow(0 0 14px var(--emerald-glow)); }
+  100% { transform: scale(1);    filter: brightness(1.15) drop-shadow(0 0 8px var(--sym-glow)); }
+}
+
+@keyframes cellFlash {
+  0%   { opacity: 0; transform: scale(0.8); }
+  30%  { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+
+@keyframes shakeHard {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  10% { transform: translate3d(-6px, 2px, 0) rotate(-0.4deg); }
+  20% { transform: translate3d(6px, -2px, 0) rotate(0.4deg); }
+  30% { transform: translate3d(-5px, 1px, 0); }
+  40% { transform: translate3d(5px, -1px, 0); }
+  55% { transform: translate3d(-3px, 1px, 0); }
+  70% { transform: translate3d(2px, 0, 0); }
+  85% { transform: translate3d(-1px, 0, 0); }
+}
+
+@keyframes tensionGlow {
+  0%, 100% {
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), 0 0 0 0 rgba(255, 184, 0, 0), inset 0 0 0 1px rgba(255, 184, 0, 0.12);
+  }
+  50% {
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), 0 0 26px 1px rgba(255, 184, 0, 0.22), inset 0 0 0 1px rgba(255, 184, 0, 0.3);
+  }
+}
+
+@keyframes reelTension {
+  0%, 100% { filter: brightness(1); }
+  50%      { filter: brightness(1.18); }
+}
+
+@keyframes newGlowSoft {
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 0 0 0 rgba(255, 184, 0, 0); }
+  50%      { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 0 18px 1px rgba(255, 184, 0, 0.18); }
+}
+
 @keyframes drawLine {
   to { stroke-dashoffset: 0; }
 }
@@ -903,5 +1239,8 @@ b { font-weight: 700; }
   .spin-btn.is-pulsing,
   .spin-btn.is-pulsing::after,
   .press-card.is-nudge .press::before,
-  .wallet__dot { animation: none; }
+  .wallet__dot,
+  .terminal.is-tension,
+  .reel.is-tension { animation: none; }
+  .terminal.is-shake { animation: none; }
 }

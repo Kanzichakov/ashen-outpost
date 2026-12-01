@@ -14,6 +14,18 @@
 <body>
   <div class="app" id="app">
 
+    <!-- Офлайн-награда: плашка с кнопкой «Забрать» (появляется поверх, под балансом) -->
+    <div class="claim" id="claim" role="status" aria-live="polite" aria-hidden="true">
+      <div class="claim__icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.5l3 2"/></svg>
+      </div>
+      <div class="claim__text">
+        <div class="claim__title" id="claimTitle">Пресс собрал за 0 мин</div>
+        <div class="claim__amount" id="claimAmount">+0 ₵</div>
+      </div>
+      <button class="claim__btn" id="claimBtn" type="button" tabindex="-1">Забрать</button>
+    </div>
+
     <!-- ВЕРХ: баланс, доход, звук -->
     <header class="topbar">
       <div class="wallet">
@@ -101,8 +113,20 @@
 
     </main>
 
-    <!-- НИЗ: главная кнопка -->
+    <!-- НИЗ: множитель ставки и главная кнопка -->
     <footer class="controls">
+      <div class="bet-wrap" id="betWrap" aria-hidden="true">
+        <div class="bet-inner">
+          <div class="bet" id="bet" role="radiogroup" aria-label="Множитель ставки">
+            <span class="bet__label" id="betLabel">Множитель</span>
+            <div class="bet__track" id="betOptions">
+              <span class="bet__thumb" id="betThumb" aria-hidden="true"></span>
+              <!-- кнопки ×1 ×2 ×5 ×10 создаются из GAME_DATA.bet.multipliers -->
+            </div>
+          </div>
+        </div>
+      </div>
+
       <button class="spin-btn is-pulsing" id="spinBtn" type="button">
         <span class="spin-btn__label">КРУТИТЬ</span>
         <span class="spin-btn__price">Ставка <b id="spinCost">10 ₵</b></span>

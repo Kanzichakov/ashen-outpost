@@ -17,7 +17,10 @@
   var grid = null;
   var cellH = 0;
   var spinning = false;
+  var terminal = null;
   var onReelStop = function () {};
+  var onTensionStart = function () {};
+  var onTensionEnd = function () {};
   var weightModifier = function () { return 1; };
 
   /* ---------- Символы ---------- */
@@ -123,7 +126,46 @@
       }
     });
 
-    return { wins: wins, totalMult: total };
+    // самая ценная линия — для названия комбинации в статусе
+    var best = null;
+    wins.forEach(function (w) { if (!best || w.mult > best.mult) best = w; });
+
+    return { wins: wins, totalMult: total, best: best };
+  }
+
+  /* ---------- «Почти выиграл» ----------
+     На 1-м и 2-м барабане в одной линии — два одинаковых дорогих
+     символа (джокер считается за любой из них). */
+
+  function isPrecious(id) {
+    var nm = D.slot.nearMiss;
+    return !!nm && nm.symbols.indexOf(id) !== -1;
+  }
+
+  function detectNearMiss(g) {
+    var nm = D.slot.nearMiss;
+    if (!nm || !nm.enabled || D.slot.cols < 3) return null;
+    var lines = D.slot.lines;
+    for (var i = 0; i < lines.length; i++) {
+      var p0 = lines[i].cells[0];
+      var p1 = lines[i].cells[1];
+      var a = g[p0[0]][p0[1]];
+      var b = g[p1[0]][p1[1]];
+      var match = null;
+      if (a === b && isPrecious(a)) match = a;
+      else if (isWild(a) && isPrecious(b)) match = b;
+      else if (isWild(b) && isPrecious(a)) match = a;
+      if (match) {
+        return { lineId: lines[i].id, symbolId: match, symbolName: symbolById(match).name };
+      }
+    }
+    return null;
+  }
+
+  function setTension(on) {
+    var last = reels[reels.length - 1];
+    if (last) last.classList.toggle('is-tension', on);
+    if (terminal) terminal.classList.toggle('is-tension', on);
   }
 
   /* ---------- Подсветка ---------- */
@@ -199,11 +241,21 @@
         : randomGrid();
 
       var rows = D.slot.rows;
+      var lastIdx = strips.length - 1;
       var stopped = 0;
+
+      // напряжение решается заранее, по итоговой сетке
+      var near = detectNearMiss(target);
+      var nm = D.slot.nearMiss;
+      var extraMs = near ? nm.extraMs : 0;
+
+      var durations = strips.map(function (s, c) {
+        return D.slot.reelDuration + c * D.slot.reelStagger + (c === lastIdx ? extraMs : 0);
+      });
 
       strips.forEach(function (strip, c) {
         // сверху — итоговые символы, в середине — «пролёт», снизу — текущие
-        var fillCount = D.slot.fillerCount + c * 4;
+        var fillCount = D.slot.fillerCount + c * 4 + (near && c === lastIdx ? (nm.extraFiller || 0) : 0);
         var fill = [];
         for (var i = 0; i < fillCount; i++) fill.push(randomSymbolId());
         var ids = target[c].concat(fill, grid[c]);
@@ -214,12 +266,17 @@
         strip.style.transform = 'translate3d(0,' + (-offset) + 'px,0)';
         void strip.offsetHeight; // фиксируем стартовую позицию
 
-        var dur = D.slot.reelDuration + c * D.slot.reelStagger;
+        var dur = durations[c];
         reels[c].classList.remove('is-landed');
         reels[c].classList.add('is-spinning');
 
+        // докрутка с напряжением тормозит мягче и дольше
+        var ease = (near && c === lastIdx)
+          ? 'cubic-bezier(0.18, 0.55, 0.12, 1)'
+          : 'cubic-bezier(0.12, 0.62, 0.18, 1)';
+
         requestAnimationFrame(function () {
-          strip.style.transition = 'transform ' + dur + 'ms cubic-bezier(0.12, 0.62, 0.18, 1)';
+          strip.style.transition = 'transform ' + dur + 'ms ' + ease;
           strip.style.transform = 'translate3d(0,0,0)';
         });
 
@@ -230,13 +287,29 @@
           setTimeout(function () { reels[c].classList.remove('is-landed'); }, 340);
           try { onReelStop(c); } catch (e) { /* ignore */ }
 
+          // второй с конца барабан встал — начинается напряжение
+          if (near && c === lastIdx - 1) {
+            setTension(true);
+            try { onTensionStart(near, durations[lastIdx] - durations[c]); } catch (e) { /* ignore */ }
+          }
+          if (near && c === lastIdx) {
+            setTension(false);
+            try { onTensionEnd(near); } catch (e) { /* ignore */ }
+          }
+
           stopped++;
           if (stopped === strips.length) {
             grid = target;
             spinning = false;
             var res = evaluate(grid);
             highlight(res);
-            resolve({ grid: grid, wins: res.wins, totalMult: res.totalMult });
+            resolve({
+              grid: grid,
+              wins: res.wins,
+              totalMult: res.totalMult,
+              best: res.best,
+              nearMiss: near
+            });
           }
         }, dur + 40);
       });
@@ -250,7 +323,10 @@
       D = opts.data || window.GAME_DATA;
       root = opts.root;
       linesSvg = opts.linesSvg;
+      terminal = opts.terminal || (root.closest ? root.closest('.terminal') : null);
       if (typeof opts.onReelStop === 'function') onReelStop = opts.onReelStop;
+      if (typeof opts.onTensionStart === 'function') onTensionStart = opts.onTensionStart;
+      if (typeof opts.onTensionEnd === 'function') onTensionEnd = opts.onTensionEnd;
       if (typeof opts.weightModifier === 'function') weightModifier = opts.weightModifier;
 
       reels = Array.prototype.slice.call(root.querySelectorAll('.reel'));
@@ -268,6 +344,7 @@
 
     spin: spin,
     evaluate: evaluate,
+    detectNearMiss: detectNearMiss,
     measure: measure,
     clearHighlights: clearHighlights,
 

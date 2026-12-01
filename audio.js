@@ -11,6 +11,7 @@
   var noiseBuf = null;
   var enabled = true;
   var lastTapAt = 0;
+  var tensionNodes = null;
 
   function getCtx() {
     if (ctx) return ctx;
@@ -210,7 +211,105 @@
 
     /* Офлайн-доход / приятное уведомление */
     chime: function () {
-      arpeggio([659.25, 987.77], { type: 'sine', vol: 0.05, step: 0.1, dur: 0.6 });
+      arpeggio([659.25, 987.77, 1318.5], { type: 'sine', vol: 0.05, step: 0.1, dur: 0.7 });
+    },
+
+    /* Монета долетела до баланса — короткий светлый «дзинь» */
+    coin: function (index) {
+      var i = index || 0;
+      var f = 1568 + (i % 5) * 110;
+      tone({ freq: f, type: 'sine', dur: 0.12, vol: 0.035, attack: 0.002 });
+      tone({ freq: f * 1.5, type: 'sine', dur: 0.09, vol: 0.015, attack: 0.002, delay: 0.015 });
+    },
+
+    /* Переключение множителя ставки — мягкий щелчок, выше на больших ставках */
+    select: function (step) {
+      var s = step || 0;
+      tone({ freq: 330 * Math.pow(1.19, s), slideTo: 300 * Math.pow(1.19, s), type: 'sine', dur: 0.08, vol: 0.09, attack: 0.003 });
+      noise({ filter: 'highpass', freq: 3800, dur: 0.025, vol: 0.02, attack: 0.002 });
+    },
+
+    /* Напряжение на докрутке 3-го барабана:
+       нарастающий низкий гул + пульс, ускоряющийся к концу.
+       duration — секунды. Автоматически затухает; stopTension() — раньше. */
+    tension: function (duration) {
+      var c = ready();
+      if (!c) return;
+      this.stopTension(0.05);
+
+      var dur = Math.max(0.4, duration || 1.4);
+      var t0 = c.currentTime;
+      var tEnd = t0 + dur;
+
+      var out = c.createGain();
+      out.gain.setValueAtTime(0.0001, t0);
+      out.gain.exponentialRampToValueAtTime(0.16, t0 + dur * 0.35);
+      out.gain.linearRampToValueAtTime(0.22, tEnd);
+      out.gain.exponentialRampToValueAtTime(0.0001, tEnd + 0.35);
+
+      // тёплый срез: фильтр плавно открывается — гул «наползает»
+      var lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 2.5;
+      lp.frequency.setValueAtTime(180, t0);
+      lp.frequency.exponentialRampToValueAtTime(720, tEnd);
+
+      // пульс: LFO модулирует громкость, частота пульса растёт 3 → 9 Гц
+      var pulse = c.createGain();
+      pulse.gain.value = 0.6;
+      var lfo = c.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(3, t0);
+      lfo.frequency.exponentialRampToValueAtTime(9, tEnd);
+      var lfoDepth = c.createGain();
+      lfoDepth.gain.value = 0.4;
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(pulse.gain);
+
+      // сам гул: две низкие ноты, медленно поднимающиеся
+      var o1 = c.createOscillator();
+      o1.type = 'sawtooth';
+      o1.frequency.setValueAtTime(55, t0);
+      o1.frequency.exponentialRampToValueAtTime(82.4, tEnd);
+
+      var o2 = c.createOscillator();
+      o2.type = 'triangle';
+      o2.frequency.setValueAtTime(110, t0);
+      o2.frequency.exponentialRampToValueAtTime(164.8, tEnd);
+      o2.detune.value = 7;
+
+      var mix2 = c.createGain();
+      mix2.gain.value = 0.5;
+
+      o1.connect(lp);
+      o2.connect(mix2);
+      mix2.connect(lp);
+      lp.connect(pulse);
+      pulse.connect(out);
+      out.connect(master);
+
+      var stopAt = tEnd + 0.45;
+      o1.start(t0); o2.start(t0); lfo.start(t0);
+      o1.stop(stopAt); o2.stop(stopAt); lfo.stop(stopAt);
+
+      // тонкий «шорох» нарастающего напряжения
+      noise({ filter: 'bandpass', freq: 600, freqTo: 2400, q: 1.2, dur: dur, vol: 0.018, attack: dur * 0.8 });
+
+      tensionNodes = { out: out, oscs: [o1, o2, lfo] };
+    },
+
+    stopTension: function (fade) {
+      if (!tensionNodes || !ctx) return;
+      var f = typeof fade === 'number' ? fade : 0.18;
+      var t = ctx.currentTime;
+      var n = tensionNodes;
+      tensionNodes = null;
+      try {
+        n.out.gain.cancelScheduledValues(t);
+        n.out.gain.setValueAtTime(Math.max(0.0001, n.out.gain.value), t);
+        n.out.gain.exponentialRampToValueAtTime(0.0001, t + f);
+        n.oscs.forEach(function (o) { o.stop(t + f + 0.05); });
+      } catch (e) { /* ignore */ }
     }
   };
 
