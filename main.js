@@ -57,6 +57,29 @@
 
   function byId(id) { return document.getElementById(id); }
 
+  function hexA(hex, a) {
+    var n = parseInt(String(hex).replace('#', ''), 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  function pct(x) { return Math.round(x * 100) + '%'; }
+
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  var RARITY_ORDER = { common: 0, rare: 1, epic: 2, legendary: 3 };
+
+  /* Эффективное значение эффекта реликвии с учётом уровня.
+     scale = 1 + 0,2 × (уровень − 1): +20% от базы за каждый уровень. */
+  function effValue(e, scale) {
+    var v = e.value;
+    switch (e.type) {
+      case 'respin':    return Math.min(D.relics.maxRespinChance, v * scale);
+      case 'guarantee': return Math.max(2, Math.round(e.every / scale));
+      default:
+        return v >= 1 ? 1 + (v - 1) * scale : Math.max(0.3, 1 - (1 - v) * scale);
+    }
+  }
+
   /* ---------- Игра ---------- */
 
   var GameApp = {
@@ -74,6 +97,8 @@
     toastTimer: 0,
     creditsHold: 0,   // кредиты «в полёте»: уже зачислены, но ещё не долетели до баланса
     claiming: false,
+    view: 'terminal',
+    opening: false,   // идёт анимация открытия кейса
     _loop: null,
 
     defaultState: function () {
@@ -92,7 +117,14 @@
         offlineSeconds: 0,
         offlineCapped: false,
         soundOn: true,
-        relics: [],
+        relics: [],             // экипированные реликвии (id), до 3 штук
+        relicLevels: {},        // коллекция: id → уровень
+        shards: 0,
+        shardsUnlocked: false,  // показывать ли ✦ в шапке
+        tabsUnlocked: false,    // вкладки и слоты реликвий
+        pity: 0,                // кейсов подряд без Редкой+
+        casesOpened: 0,
+        quantumCount: 0,        // счётчик спинов для «Квантового резонатора»
         createdAt: Date.now()
       };
     },
@@ -114,10 +146,15 @@
         onReelStop: function (i) { Sound.reelStop(i); },
         onTensionStart: function (near, ms) { self.onTensionStart(near, ms); },
         onTensionEnd: function () { Sound.stopTension(0.22); },
-        weightModifier: function (id) { return self.symbolWeightMod(id); }
+        weightModifier: function (id) { return self.symbolWeightMod(id); },
+        multModifier: function (id) { return self.symbolPayoutMod(id); }
       });
 
       this.buildBet();
+      this.buildRelicSlots();
+      this.buildPity();
+      this.renderRelicSlots();
+      this.renderCollection();
       this.bindEvents();
       this.applyOnboarding();
       this.els.linesInfo.textContent = D.slot.lines.length + ' ' + plural(D.slot.lines.length, D.texts.lineForms);
@@ -143,11 +180,17 @@
         'terminal', 'slot', 'slotLines', 'slotStatus', 'linesInfo', 'bestWin',
         'spinBtn', 'spinCost', 'fxLayer', 'toast', 'toastTitle', 'toastSub',
         'betWrap', 'bet', 'betOptions', 'betThumb', 'betLabel',
-        'claim', 'claimTitle', 'claimAmount', 'claimBtn'
+        'claim', 'claimTitle', 'claimAmount', 'claimBtn',
+        'shards', 'shardsValue', 'tabsWrap', 'tabs', 'tabThumb', 'tabTerm', 'tabCases', 'casesDot',
+        'relicWrap', 'relicSlots', 'viewTerminal', 'cases', 'caseCard', 'caseBack', 'caseResult',
+        'caseBtn', 'caseBtnLabel', 'caseCost', 'pityLabel', 'pityValue', 'pityBar',
+        'collGrid', 'collCount', 'sheet', 'sheetBackdrop', 'sheetClose', 'sheetList', 'app'
       ];
       for (var i = 0; i < ids.length; i++) this.els[ids[i]] = byId(ids[i]);
       this.els.topbar = document.querySelector('.topbar');
       this.els.betBtns = [];
+      this.els.relicBtns = [];
+      this.els.pitySegs = [];
     },
 
     /* Кнопки множителя создаются из GAME_DATA.bet.multipliers */
@@ -180,6 +223,14 @@
           if (s[k] !== undefined && typeof s[k] === typeof st[k]) st[k] = s[k];
         });
         st.relics = Array.isArray(s.relics) ? s.relics.slice() : [];
+        st.relicLevels = {};
+        if (s.relicLevels && typeof s.relicLevels === 'object') {
+          Object.keys(s.relicLevels).forEach(function (id) {
+            var lv = Math.floor(s.relicLevels[id]);
+            var known = D.relics.pool.some(function (r) { return r.id === id; });
+            if (known && lv >= 1) st.relicLevels[id] = Math.min(D.cases.maxRelicLevel, lv);
+          });
+        }
         this.savedAt = saved.savedAt || 0;
       }
       // защита от битых значений
@@ -191,6 +242,17 @@
       if (!st.betUnlocked) st.betIndex = D.bet.defaultIndex;
       if (!isFinite(st.offlinePending) || st.offlinePending < 0) st.offlinePending = 0;
       if (!isFinite(st.offlineSeconds) || st.offlineSeconds < 0) st.offlineSeconds = 0;
+      st.version = D.version;
+      st.relics = st.relics.filter(function (id, i, a) {
+        return st.relicLevels[id] && a.indexOf(id) === i;
+      }).slice(0, D.relics.maxEquipped);
+      if (!isFinite(st.shards) || st.shards < 0) st.shards = 0;
+      st.shards = Math.floor(st.shards);
+      st.pity = Math.max(0, Math.min(D.cases.pityThreshold - 1, Math.floor(st.pity) || 0));
+      st.casesOpened = Math.max(0, Math.floor(st.casesOpened) || 0);
+      st.quantumCount = Math.max(0, Math.floor(st.quantumCount) || 0);
+      if (st.shards >= 1) st.shardsUnlocked = true;
+      if (st.casesOpened > 0 || st.shards >= D.cases.unlockShards) st.tabsUnlocked = true;
       this.state = st;
     },
 
@@ -207,16 +269,32 @@
 
     /* ===== Модификаторы (реликвии) ===== */
 
+    relicDef: function (id) {
+      var pool = D.relics.pool;
+      for (var i = 0; i < pool.length; i++) if (pool[i].id === id) return pool[i];
+      return null;
+    },
+
+    relicLevel: function (id) { return this.state.relicLevels[id] || 0; },
+
+    relicScale: function (id) {
+      return 1 + D.relics.levelBonus * (Math.max(1, this.relicLevel(id)) - 1);
+    },
+
+    /* Эффекты экипированных реликвий заданного типа, уже с учётом уровня */
     relicEffects: function (type) {
       var out = [];
       if (!D.relics || !D.relics.enabled) return out;
-      var pool = D.relics.pool;
+      var self = this;
       this.state.relics.forEach(function (id) {
-        for (var i = 0; i < pool.length; i++) {
-          if (pool[i].id === id) {
-            pool[i].effects.forEach(function (e) { if (e.type === type) out.push(e); });
+        var def = self.relicDef(id);
+        if (!def) return;
+        var scale = self.relicScale(id);
+        def.effects.forEach(function (e) {
+          if (e.type === type) {
+            out.push({ id: id, type: e.type, symbol: e.symbol, row: e.row, value: effValue(e, scale) });
           }
-        }
+        });
       });
       return out;
     },
@@ -229,6 +307,20 @@
       return this.relicEffects('symbolWeight').reduce(function (m, e) {
         return e.symbol === symbolId ? m * e.value : m;
       }, 1);
+    },
+
+    symbolPayoutMod: function (symbolId) {
+      return this.relicEffects('symbolPayout').reduce(function (m, e) {
+        return e.symbol === symbolId ? m * e.value : m;
+      }, 1);
+    },
+
+    /* общий шанс ре-спина и реликвии, которые его дают */
+    respinChance: function () {
+      var list = this.relicEffects('respin');
+      var miss = 1;
+      list.forEach(function (e) { miss *= 1 - e.value; });
+      return { chance: 1 - miss, ids: list.map(function (e) { return e.id; }) };
     },
 
     /* ===== Экономика ===== */
@@ -319,6 +411,29 @@
       });
 
       window.addEventListener('pagehide', function () { self.save(); });
+
+      // вкладки
+      [e.tabTerm, e.tabCases].forEach(function (b) {
+        b.addEventListener('click', function () { self.setView(b.getAttribute('data-view')); });
+      });
+
+      // кейсы и коллекция
+      e.caseBtn.addEventListener('click', function () { self.openCase(); });
+      e.collGrid.addEventListener('click', function (ev) {
+        var t = ev.target.closest ? ev.target.closest('[data-id]') : null;
+        if (t) self.toggleEquip(t.getAttribute('data-id'));
+      });
+
+      // выбор реликвий
+      e.sheetClose.addEventListener('click', function () { self.closeSheet(); });
+      e.sheetBackdrop.addEventListener('click', function () { self.closeSheet(); });
+      e.sheetList.addEventListener('click', function (ev) {
+        var t = ev.target.closest ? ev.target.closest('[data-id]') : null;
+        if (t) self.toggleEquip(t.getAttribute('data-id'));
+      });
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') self.closeSheet();
+      });
     },
 
     onPressTap: function (ev) {
@@ -357,10 +472,11 @@
     /* ===== Спин ===== */
 
     spin: function () {
-      if (this.spinning) return;
+      if (this.spinning || this.opening) return;
+      var s = this.state;
       var cost = this.spinCost();
 
-      if (this.state.credits < cost) {
+      if (s.credits < cost) {
         Sound.error();
         this.restartAnim(this.els.spinBtn, 'is-denied');
         this.setStatus(D.texts.statusPoor, 'warn', 2800);
@@ -369,27 +485,55 @@
       }
 
       this.spinning = true;
-      this.state.credits -= cost;
-      this.state.spins++;
+      s.credits -= cost;
+      s.spins++;
 
       var forceWin = null;
-      if (this.state.spins === 1 && D.onboarding.guaranteedFirstWin) {
+      if (s.spins === 1 && D.onboarding.guaranteedFirstWin) {
         forceWin = { symbol: D.onboarding.firstWinSymbol, row: D.onboarding.firstWinRow };
       }
 
+      // «Квантовый резонатор»: раз в N спинов — гарантированный символ в ряду
+      var forceCells = [];
+      var fired = {};
+      var q = this.relicEffects('guarantee')[0];
+      if (q) {
+        s.quantumCount++;
+        if (s.quantumCount >= q.value) {
+          s.quantumCount = 0;
+          forceCells.push({ col: Math.floor(Math.random() * D.slot.cols), row: q.row, symbol: q.symbol });
+          fired[q.id] = 'gold';
+        }
+      }
+
       this.els.spinBtn.classList.remove('is-pulsing');
+      this.beginSpin({ forceWin: forceWin, forceCells: forceCells }, cost, false, fired);
+    },
+
+    /* Запуск анимации. free — бесплатный ре-спин: ставка не списывается,
+       но выигрыш считается от той же ставки. */
+    beginSpin: function (opts, cost, free, fired) {
+      this.spinning = true;
       this.els.spinBtn.classList.add('is-busy');
       this.els.bet.classList.add('is-locked');
+      this.els.tabs.classList.add('is-locked');
       this.els.terminal.classList.remove('is-jackpot', 'is-shake');
-      this.setStatus(D.texts.statusSpinning, 'busy');
+      this.setStatus(free ? D.texts.statusRespinGo : D.texts.statusSpinning, 'busy');
       Sound.spinStart();
       this.vibrate(6);
       this.render(true);
 
       var self = this;
-      Slot.spin({ forceWin: forceWin }).then(function (res) {
-        self.onSpinResult(res, cost);
+      Slot.spin(opts).then(function (res) {
+        self.onSpinResult(res, cost, free, fired);
       });
+    },
+
+    endSpin: function () {
+      this.spinning = false;
+      this.els.spinBtn.classList.remove('is-busy');
+      this.els.bet.classList.remove('is-locked');
+      this.els.tabs.classList.remove('is-locked');
     },
 
     onTensionStart: function (near, ms) {
@@ -398,22 +542,23 @@
       this.vibrate(12);
     },
 
-    onSpinResult: function (res, cost) {
-      this.spinning = false;
-      this.els.spinBtn.classList.remove('is-busy');
-      this.els.bet.classList.remove('is-locked');
+    onSpinResult: function (res, cost, free, fired) {
+      fired = fired || {};
       Sound.stopTension(0.15);
 
       if (!res) {
+        this.endSpin();
         this.render(true);
         return;
       }
 
       var t = D.texts;
       var F = D.feel;
+      var respin = false;
 
       if (res.totalMult > 0) {
-        // cost уже включает множитель ставки — выигрыш умножается автоматически
+        // cost уже включает множитель ставки — выигрыш умножается автоматически;
+        // бонус символа (×2 у Микрочипа) уже внутри res.totalMult
         var payout = Math.max(1, Math.round(cost * res.totalMult * this.mod('payoutMult')));
         this.addCredits(payout);
         if (payout > this.state.bestWin) this.state.bestWin = payout;
@@ -426,6 +571,8 @@
         var r = this.els.slot.getBoundingClientRect();
         this.spawnFloat('+' + fmt(payout), r.left + r.width / 2, r.top + r.height / 2, 'win');
         this.restartAnim(this.els.credits, 'is-gain');
+        this.awardShards(res);
+        this.collectProcs(res, fired);
 
         if (big) {
           if (jackpot) this.els.terminal.classList.add('is-jackpot');
@@ -435,10 +582,20 @@
           this.vibrate(18);
         }
 
+        // «Взломщик линий»: шанс бесплатного повтора с сохранением выигрыша
+        if (!free) {
+          var rc = this.respinChance();
+          if (rc.chance > 0 && Math.random() < rc.chance) {
+            respin = true;
+            rc.ids.forEach(function (id) { fired[id] = 'gold'; });
+          }
+        }
+
         // название комбинации: «Золотой слиток ×15», при нескольких линиях — итог
         var b = res.best;
         var text = b.symbolName + ' ×' + fmtMult(b.mult);
         if (res.wins.length > 1) text += ' · ' + t.statusTotal + ' ×' + fmtMult(res.totalMult);
+        if (respin) text += ' · ' + t.statusRespin;
         this.setStatus(text, 'win', 3600);
       } else if (res.nearMiss) {
         this.setStatus(t.statusNearMiss, 'warn', 2600);
@@ -446,10 +603,92 @@
         this.setStatus(t.statusNoWin, 'idle', 2200);
       }
 
+      this.flashRelics(fired);
+      this.checkTabsUnlock(res.totalMult > 0);
+
+      if (respin) {
+        // экран остаётся занятым: ставка и вкладки заблокированы до конца ре-спина
+        this.render(true);
+        this.save();
+        var self = this;
+        setTimeout(function () { self.beginSpin({}, cost, true, {}); }, D.relics.respinDelayMs);
+        return;
+      }
+
+      this.endSpin();
       this.checkUnlock();
       this.checkBetUnlock(res.totalMult > 0);
       this.render(true);
       this.save();
+    },
+
+    /* ===== Осколки Эфира ===== */
+
+    awardShards: function (res) {
+      var s = this.state;
+      var C = D.shards;
+      var base = C.min + Math.random() * (C.max - C.min);
+      var lineF = Math.min(C.lineCap, 1 + (Math.log(Math.max(1, res.totalMult)) / Math.LN2) * C.lineLog);
+      var betF = 1 + (Math.log(this.betMult()) / Math.LN10) * C.betLog;
+      var n = Math.max(1, Math.round(base * lineF * betF));
+      s.shards += n;
+
+      if (!s.shardsUnlocked) {
+        s.shardsUnlocked = true;
+        this.openShards();
+      }
+      this.restartAnim(this.els.shards, 'is-gain');
+
+      var r = this.els.slot.getBoundingClientRect();
+      var x = r.left + r.width / 2;
+      var y = r.top + r.height / 2 + 58;
+      var self = this;
+      setTimeout(function () {
+        self.spawnFloat('+' + n + ' ' + D.texts.shardSign, x, y, 'shard');
+      }, 320);
+      return n;
+    },
+
+    openShards: function () {
+      this.els.shards.classList.add('is-open');
+      this.els.shards.setAttribute('aria-hidden', 'false');
+    },
+
+    /* Какие реликвии сработали на этом спине → тон вспышки */
+    collectProcs: function (res, fired) {
+      var wins = res.wins;
+      var grid = res.grid;
+      this.relicEffects('payoutMult').forEach(function (e) {
+        if (!fired[e.id]) fired[e.id] = 'green';
+      });
+      this.relicEffects('symbolPayout').forEach(function (e) {
+        var hit = wins.some(function (w) { return w.symbolId === e.symbol; });
+        if (hit && !fired[e.id]) fired[e.id] = 'green';
+      });
+      this.relicEffects('symbolWeight').forEach(function (e) {
+        var hit = wins.some(function (w) {
+          return w.cells.some(function (p) { return grid[p[0]][p[1]] === e.symbol; });
+        });
+        if (hit && !fired[e.id]) fired[e.id] = 'green';
+      });
+    },
+
+    flashRelics: function (fired) {
+      var self = this;
+      var any = false;
+      var tone = 'green';
+      Object.keys(fired).forEach(function (id) {
+        var idx = self.state.relics.indexOf(id);
+        var el = self.els.relicBtns[idx];
+        if (idx < 0 || !el) return;
+        var cls = fired[id] === 'gold' ? 'is-flash-gold' : 'is-flash-green';
+        el.classList.remove('is-flash-gold', 'is-flash-green');
+        void el.offsetWidth;
+        el.classList.add(cls);
+        any = true;
+        if (fired[id] === 'gold') tone = 'gold';
+      });
+      if (any) Sound.relicProc(tone);
     },
 
     /* ===== Множитель ставки ===== */
@@ -509,7 +748,7 @@
       slot.style.width = '';
       var overflow = stage.scrollHeight - stage.clientHeight;
       if (overflow > 0) {
-        slot.style.width = Math.max(200, slot.offsetWidth - overflow - 2) + 'px';
+        slot.style.width = Math.max(150, slot.offsetWidth - overflow - 2) + 'px';
       }
       Slot.measure();
     },
@@ -559,6 +798,13 @@
         void bw.offsetHeight;
         bw.classList.remove('no-anim');
       }
+      if (this.state.shardsUnlocked) {
+        this.els.shards.classList.add('no-anim');
+        this.openShards();
+        void this.els.shards.offsetWidth;
+        this.els.shards.classList.remove('no-anim');
+      }
+      if (this.state.tabsUnlocked) this.openTabs(true);
       if (this.state.spins === 0) this.els.spinBtn.classList.add('is-pulsing');
       else this.els.spinBtn.classList.remove('is-pulsing');
     },
@@ -726,6 +972,377 @@
       }
     },
 
+    /* ===== Вкладки и слоты реликвий ===== */
+
+    checkTabsUnlock: function (quiet) {
+      var s = this.state;
+      if (s.tabsUnlocked) return;
+      if (s.shards >= D.cases.unlockShards || s.casesOpened > 0) {
+        s.tabsUnlocked = true;
+        this.openTabs(false);
+        this.vibrate(12);
+        var self = this;
+        setTimeout(function () { Sound.reveal(); }, quiet ? 700 : 0);
+        if (!quiet) this.setStatus(D.texts.statusTabsReady, 'win', 2600);
+        this.save();
+      }
+    },
+
+    openTabs: function (instant) {
+      var e = this.els;
+      var items = [e.tabsWrap, e.relicWrap];
+      if (instant) items.forEach(function (w) { w.classList.add('no-anim'); });
+      items.forEach(function (w) {
+        w.classList.add('is-open');
+        w.setAttribute('aria-hidden', 'false');
+      });
+      [e.tabTerm, e.tabCases].forEach(function (b) { b.setAttribute('tabindex', '0'); });
+      e.relicBtns.forEach(function (b) { b.setAttribute('tabindex', '0'); });
+      if (instant) {
+        void e.tabsWrap.offsetHeight;
+        items.forEach(function (w) { w.classList.remove('no-anim'); });
+      }
+      var self = this;
+      setTimeout(function () { self.fitLayout(); }, 680);
+    },
+
+    setView: function (v) {
+      if (this.spinning || this.opening) return;
+      if (v !== 'terminal' && v !== 'cases') return;
+      if (v === this.view || !this.state.tabsUnlocked) return;
+      var e = this.els;
+      this.view = v;
+      e.app.setAttribute('data-view', v);
+      e.viewTerminal.hidden = v !== 'terminal';
+      e.cases.hidden = v !== 'cases';
+      e.tabTerm.classList.toggle('is-active', v === 'terminal');
+      e.tabCases.classList.toggle('is-active', v === 'cases');
+      e.tabTerm.setAttribute('aria-selected', v === 'terminal' ? 'true' : 'false');
+      e.tabCases.setAttribute('aria-selected', v === 'cases' ? 'true' : 'false');
+      e.tabs.style.setProperty('--idx', v === 'cases' ? 1 : 0);
+      Sound.select(v === 'cases' ? 1 : 0);
+      this.vibrate(6);
+      if (v === 'terminal') this.fitLayout();
+      else Slot.clearHighlights();
+      this.render(true);
+    },
+
+    /* ===== Реликвии: слоты, выбор, описания ===== */
+
+    relicSvg: function (def) {
+      return '<svg class="ricon" viewBox="0 0 48 48" aria-hidden="true">' + def.icon + '</svg>';
+    },
+
+    rarityOf: function (def) { return D.relics.rarities[def.rarity]; },
+
+    setRarityVars: function (el, def) {
+      var c = this.rarityOf(def).color;
+      el.style.setProperty('--rc', c);
+      el.style.setProperty('--rg', hexA(c, 0.42));
+    },
+
+    describeRelic: function (def, level) {
+      var scale = 1 + D.relics.levelBonus * (Math.max(1, level) - 1);
+      var D_ = D;
+      var symName = function (id) {
+        for (var i = 0; i < D_.symbols.length; i++) if (D_.symbols[i].id === id) return D_.symbols[i].name;
+        return id;
+      };
+      var parts = def.effects.map(function (e) {
+        var v = effValue(e, scale);
+        switch (e.type) {
+          case 'incomeMult':      return '+' + pct(v - 1) + ' к пассивному доходу';
+          case 'tapMult':         return '+' + pct(v - 1) + ' к доходу за тап';
+          case 'payoutMult':      return '+' + pct(v - 1) + ' к выигрышам терминала';
+          case 'spinCostMult':    return 'Ставка спина дешевле на ' + pct(1 - v);
+          case 'upgradeCostMult': return 'Улучшения дешевле на ' + pct(1 - v);
+          case 'symbolWeight':    return '«' + symName(e.symbol) + '»: шанс выпадения +' + pct(v - 1);
+          case 'symbolPayout':    return '×' + fmtMult(v) + ' к выплате: ' + symName(e.symbol);
+          case 'guarantee':       return 'Каждые ' + v + ' спинов — «' + symName(e.symbol) + '» в центральном ряду';
+          case 'respin':          return pct(v) + ' шанс бесплатного Ре-спина после выигрыша';
+          default:                return '';
+        }
+      });
+      return parts.join(' · ');
+    },
+
+    buildRelicSlots: function () {
+      var self = this;
+      var box = this.els.relicSlots;
+      for (var i = 0; i < D.relics.maxEquipped; i++) {
+        (function (i) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'relic-slot';
+          b.setAttribute('tabindex', '-1');
+          b.addEventListener('click', function () { self.onRelicSlot(i); });
+          box.appendChild(b);
+          self.els.relicBtns.push(b);
+        })(i);
+      }
+    },
+
+    renderRelicSlots: function () {
+      var self = this;
+      this.els.relicBtns.forEach(function (b, i) {
+        var id = self.state.relics[i];
+        var def = id ? self.relicDef(id) : null;
+        b.classList.remove('is-flash-gold', 'is-flash-green');
+        if (def) {
+          b.classList.add('is-filled');
+          self.setRarityVars(b, def);
+          b.innerHTML = self.relicSvg(def) + '<span class="relic-slot__lv">' + self.relicLevel(id) + '</span>';
+          b.setAttribute('aria-label', def.name + ', ур. ' + self.relicLevel(id));
+        } else {
+          b.classList.remove('is-filled');
+          b.style.removeProperty('--rc');
+          b.style.removeProperty('--rg');
+          b.innerHTML = '<span class="relic-slot__plus" aria-hidden="true">+</span>';
+          b.setAttribute('aria-label', 'Пустой слот реликвии');
+        }
+      });
+    },
+
+    onRelicSlot: function () {
+      if (this.spinning || this.opening) {
+        Sound.error();
+        return;
+      }
+      this.openSheet();
+    },
+
+    openSheet: function () {
+      this.renderSheet();
+      this.els.sheet.classList.add('is-open');
+      this.els.sheet.setAttribute('aria-hidden', 'false');
+      Sound.select(1);
+    },
+
+    closeSheet: function () {
+      if (!this.els.sheet.classList.contains('is-open')) return;
+      this.els.sheet.classList.remove('is-open');
+      this.els.sheet.setAttribute('aria-hidden', 'true');
+    },
+
+    renderSheet: function () {
+      var self = this;
+      var s = this.state;
+      var owned = D.relics.pool.filter(function (d) { return s.relicLevels[d.id]; });
+      owned.sort(function (a, b) {
+        return RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity];
+      });
+      var t = D.texts;
+      if (!owned.length) {
+        this.els.sheetList.innerHTML = '<div class="sheet__empty">' + t.sheetEmpty + '</div>';
+        return;
+      }
+      this.els.sheetList.innerHTML = owned.map(function (d) {
+        var on = s.relics.indexOf(d.id) !== -1;
+        var rar = self.rarityOf(d);
+        var lv = s.relicLevels[d.id];
+        return '<div class="rrow' + (on ? ' is-on' : '') + '" style="--rc:' + rar.color + ';--rg:' + hexA(rar.color, 0.42) + '">' +
+          '<div class="rrow__icon">' + self.relicSvg(d) + '</div>' +
+          '<div class="rrow__text">' +
+            '<div class="rrow__top"><span class="rrow__name">' + d.name + '</span><span class="rrow__lv">Ур. ' + lv + '</span></div>' +
+            '<div class="rrow__rar">' + rar.name + '</div>' +
+            '<div class="rrow__desc">' + self.describeRelic(d, lv) + '</div>' +
+          '</div>' +
+          '<button type="button" class="rrow__btn' + (on ? ' is-on' : '') + '" data-id="' + d.id + '">' +
+            (on ? t.unequip : t.equip) + '</button>' +
+        '</div>';
+      }).join('');
+    },
+
+    toggleEquip: function (id) {
+      var s = this.state;
+      if (!s.relicLevels[id]) return;
+      if (this.spinning || this.opening) { Sound.error(); return; }
+      var i = s.relics.indexOf(id);
+      if (i !== -1) {
+        s.relics.splice(i, 1);
+      } else {
+        if (s.relics.length >= D.relics.maxEquipped) {
+          Sound.error();
+          this.vibrate([10, 40, 10]);
+          this.showToast(D.texts.slotsFull, '', 2400);
+          return;
+        }
+        s.relics.push(id);
+      }
+      Sound.select(i !== -1 ? 0 : 2);
+      this.vibrate(8);
+      this.renderRelicSlots();
+      this.renderCollection();
+      if (this.els.sheet.classList.contains('is-open')) this.renderSheet();
+      this.render(true);
+      this.save();
+    },
+
+    /* ===== Кейсы ===== */
+
+    buildPity: function () {
+      var box = this.els.pityBar;
+      for (var i = 0; i < D.cases.pityThreshold; i++) {
+        var sg = document.createElement('span');
+        sg.className = 'pity__seg';
+        box.appendChild(sg);
+        this.els.pitySegs.push(sg);
+      }
+      this.els.caseCost.textContent = D.cases.cost + ' ' + D.texts.shardSign;
+      byId('caseBtnCost').textContent = D.cases.cost + ' ' + D.texts.shardSign;
+    },
+
+    renderCollection: function () {
+      var self = this;
+      var s = this.state;
+      var count = 0;
+      this.els.collGrid.innerHTML = D.relics.pool.map(function (d) {
+        var lv = s.relicLevels[d.id] || 0;
+        if (!lv) return '<div class="tile is-locked" aria-hidden="true"><span>?</span></div>';
+        count++;
+        var rar = self.rarityOf(d);
+        var on = s.relics.indexOf(d.id) !== -1;
+        return '<button type="button" class="tile' + (on ? ' is-eq' : '') + '" data-id="' + d.id + '"' +
+          ' style="--rc:' + rar.color + ';--rg:' + hexA(rar.color, 0.42) + '" aria-label="' + d.name + ', ур. ' + lv + '">' +
+          self.relicSvg(d) + '<span class="tile__lv">' + lv + '</span></button>';
+      }).join('');
+      this.els.collCount.textContent = count + '/' + D.relics.pool.length;
+    },
+
+    rollRarity: function (guaranteed) {
+      var w = D.cases.weights;
+      var keys = ['common', 'rare', 'epic', 'legendary'];
+      if (guaranteed) keys = keys.slice(1);
+      var total = 0;
+      keys.forEach(function (k) { total += w[k]; });
+      var r = Math.random() * total;
+      for (var i = 0; i < keys.length; i++) {
+        r -= w[keys[i]];
+        if (r < 0) return keys[i];
+      }
+      return keys[keys.length - 1];
+    },
+
+    pickRelic: function (rarity) {
+      var list = D.relics.pool.filter(function (d) { return d.rarity === rarity; });
+      if (!list.length) list = D.relics.pool;
+      return list[Math.floor(Math.random() * list.length)];
+    },
+
+    openCase: function () {
+      var s = this.state;
+      var C = D.cases;
+      var e = this.els;
+      if (this.opening || this.spinning) return;
+      if (s.shards < C.cost) {
+        Sound.error();
+        this.restartAnim(e.caseBtn, 'is-denied');
+        this.vibrate([10, 40, 10]);
+        return;
+      }
+
+      this.opening = true;
+      e.tabs.classList.add('is-locked');
+      e.caseBtn.classList.add('is-busy');
+
+      // результат решается и сохраняется сразу — анимация лишь показывает его
+      s.shards -= C.cost;
+      var guaranteed = s.pity >= C.pityThreshold - 1;
+      var rarity = this.rollRarity(guaranteed);
+      s.pity = rarity === 'common' ? s.pity + 1 : 0;
+      var def = this.pickRelic(rarity);
+
+      var prev = s.relicLevels[def.id] || 0;
+      var kind;
+      if (!prev) { s.relicLevels[def.id] = 1; kind = 'new'; }
+      else if (prev < C.maxRelicLevel) { s.relicLevels[def.id] = prev + 1; kind = 'dup'; }
+      else { s.shards += C.maxLevelRefund; kind = 'max'; }
+
+      var autoEquipped = false;
+      if (kind === 'new' && s.relics.length < D.relics.maxEquipped) {
+        s.relics.push(def.id);
+        autoEquipped = true;
+      }
+      s.casesOpened++;
+      this.save();
+      this.render(true);
+
+      var self = this;
+      var card = e.caseCard;
+      var p = Promise.resolve();
+      if (card.classList.contains('is-flipped')) {
+        card.classList.remove('is-flipped');
+        e.caseResult.classList.remove('is-show');
+        p = wait(520);
+      }
+      p.then(function () {
+        card.classList.add('is-charging');
+        Sound.caseCharge();
+        self.vibrate(10);
+        return wait(700);
+      }).then(function () {
+        card.classList.remove('is-charging');
+        self.fillCaseBack(def, s.relicLevels[def.id], kind);
+        card.classList.add('is-flipped');
+        setTimeout(function () {
+          Sound.caseOpen(rarity);
+          self.vibrate(rarity === 'legendary' ? [20, 40, 30] : 14);
+        }, 380);
+        return wait(950);
+      }).then(function () {
+        self.showCaseResult(def, kind, autoEquipped);
+        self.renderCollection();
+        self.renderRelicSlots();
+        self.opening = false;
+        e.tabs.classList.remove('is-locked');
+        e.caseBtn.classList.remove('is-busy');
+        self.render(true);
+        self.save();
+      });
+    },
+
+    fillCaseBack: function (def, level, kind) {
+      var rar = this.rarityOf(def);
+      var t = D.texts;
+      var back = this.els.caseBack;
+      this.setRarityVars(this.els.caseCard, def);
+      var tag = kind === 'new' ? t.newRelic : (kind === 'dup' ? t.dupRelic + ' · Ур. ' + level : t.maxRelic);
+      back.innerHTML = '<span class="case__icon">' + this.relicSvg(def) + '</span>' +
+        '<span class="case__rarity">' + rar.name + '</span>' +
+        '<span class="case__name">' + def.name + '</span>' +
+        '<span class="case__tag">' + tag + '</span>';
+    },
+
+    showCaseResult: function (def, kind, autoEquipped) {
+      var t = D.texts;
+      var lv = this.state.relicLevels[def.id];
+      var html = '<div class="case-result__desc">' + this.describeRelic(def, lv) + '</div>';
+      var note = '';
+      if (kind === 'dup') note = 'Сила реликвии выросла: +' + pct(D.relics.levelBonus) + ' от базы';
+      else if (kind === 'max') note = t.refundNote + ' +' + D.cases.maxLevelRefund + ' ' + t.shardSign;
+      else if (autoEquipped) note = t.equippedNote;
+      if (note) html += '<div class="case-result__note">' + note + '</div>';
+      this.els.caseResult.innerHTML = html;
+      this.restartAnim(this.els.caseResult, 'is-show');
+    },
+
+    /* Осколки, шкала Гаранта, кнопка кейса и точка на вкладке */
+    renderMeta: function (s) {
+      var e = this.els;
+      var C = D.cases;
+      if (s.shardsUnlocked) this.setText('shards', e.shardsValue, fmt(s.shards));
+      if (!s.tabsUnlocked) return;
+      var self = this;
+      var ready = s.pity >= C.pityThreshold - 1;
+      this.setText('pityValue', e.pityValue, s.pity + '/' + C.pityThreshold);
+      this.setText('pityLabel', e.pityLabel, ready ? D.texts.pityReady : D.texts.pityLabel);
+      e.pitySegs.forEach(function (sg, i) { self.setClass('pseg' + i, sg, 'is-on', i < s.pity); });
+      this.setClass('pready', e.pityBar, 'is-ready', ready);
+      this.setClass('casepoor', e.caseBtn, 'is-poor', s.shards < C.cost);
+      this.setText('casebtn', e.caseBtnLabel, s.casesOpened > 0 ? D.texts.caseOpenMore : D.texts.caseOpen);
+      this.setClass('dot', e.casesDot, 'is-on', s.shards >= C.cost && this.view !== 'cases');
+    },
+
     /* ===== Цикл ===== */
 
     loop: function (t) {
@@ -817,6 +1434,7 @@
         });
       }
       this.setText('best', e.bestWin, fmt(s.bestWin));
+      this.renderMeta(s);
 
       if (max) {
         this.setText('ucost', e.upgradeCost, t.maxLevel);

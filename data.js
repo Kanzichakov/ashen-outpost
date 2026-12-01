@@ -7,7 +7,7 @@
   'use strict';
 
   var GAME_DATA = {
-    version: 2,
+    version: 3,
     title: 'Неоновый Ломбард',
 
     currency: {
@@ -50,6 +50,28 @@
     bet: {
       multipliers: [1, 2, 5, 10],
       defaultIndex: 0
+    },
+
+    /* ---------- Осколки Эфира (✦) ----------
+       Выпадают за каждый выигрышный спин: min–max, затем множитель
+       от силы линии (логарифмически) и мягкий множитель от ставки —
+       чтобы кейсы оставались ценными даже при ×10. */
+    shards: {
+      min: 10,
+      max: 25,
+      lineLog: 0.25,             // +25% за каждое удвоение множителя линии
+      lineCap: 2.2,              // потолок множителя от линии
+      betLog: 0.8                // ×1 → 1.0, ×2 → 1.24, ×5 → 1.56, ×10 → 1.8
+    },
+
+    /* ---------- Кейсы и шкала Гаранта ---------- */
+    cases: {
+      unlockShards: 100,         // вкладки и слоты реликвий открываются на 100 ✦
+      cost: 100,                 // цена «Контрабандного кейса»
+      pityThreshold: 10,         // на 10-й крутке без редкой — Редкая или выше
+      maxRelicLevel: 10,
+      maxLevelRefund: 50,        // компенсация осколками за дубликат максимального уровня
+      weights: { common: 55, rare: 30, epic: 11, legendary: 4 }
     },
 
     /* ---------- Отклик на выигрыш (Game Feel) ---------- */
@@ -145,13 +167,19 @@
       }
     ],
 
-    /* ---------- Реликвии (заготовка на будущее) ----------
-       Пока выключены. Эффекты уже понимает GameApp.mod(type):
-       incomeMult, tapMult, payoutMult, spinCostMult, upgradeCostMult,
-       symbolWeight (поле symbol — какой символ чаще). */
+    /* ---------- Реликвии ----------
+       Эффекты понимает GameApp: incomeMult, tapMult, payoutMult,
+       spinCostMult, upgradeCostMult, symbolWeight (symbol),
+       symbolPayout (symbol — множитель выплаты символа),
+       guarantee (symbol, row, every — раз в N спинов символ в ряду),
+       respin (value — шанс бесплатного ре-спина после выигрыша).
+       Сила каждой реликвии растёт на levelBonus (+20% от базы) за уровень. */
     relics: {
-      enabled: false,
+      enabled: true,
       maxEquipped: 3,
+      levelBonus: 0.2,           // +20% от базового бонуса за каждый уровень выше 1-го
+      maxRespinChance: 0.8,      // потолок шанса ре-спина
+      respinDelayMs: 1100,       // пауза перед бесплатным спином
       rarities: {
         common:    { name: 'Обычная',     color: '#9FB3C8' },
         rare:      { name: 'Редкая',      color: '#6FC3DF' },
@@ -162,27 +190,47 @@
         {
           id: 'gilded_gear', name: 'Позолоченная шестерня', rarity: 'common',
           description: '+10% к пассивному доходу пресса',
-          effects: [{ type: 'incomeMult', value: 1.1 }]
+          effects: [{ type: 'incomeMult', value: 1.1 }],
+          icon: '<circle cx="24" cy="24" r="6"/><circle cx="24" cy="24" r="13"/>' +
+                '<path d="M24 7v5M24 36v5M7 24h5M36 24h5M12 12l3.5 3.5M32.5 32.5L36 36M12 36l3.5-3.5M32.5 15.5L36 12"/>'
         },
         {
           id: 'cold_fingers', name: 'Холодные пальцы', rarity: 'common',
           description: '+20% к доходу за тап',
-          effects: [{ type: 'tapMult', value: 1.2 }]
+          effects: [{ type: 'tapMult', value: 1.2 }],
+          icon: '<path d="M19 27V13a3 3 0 0 1 6 0v10"/>' +
+                '<path d="M25 22a3 3 0 0 1 6 0v3a3 3 0 0 1 6 0v8c0 6-4 10-10 10h-3c-4 0-7-2-9-6l-4-7a3 3 0 0 1 5-3l3 4"/>'
         },
         {
           id: 'lucky_fuse', name: 'Счастливый предохранитель', rarity: 'rare',
           description: '+10% к выигрышам терминала',
-          effects: [{ type: 'payoutMult', value: 1.1 }]
+          effects: [{ type: 'payoutMult', value: 1.1 }],
+          icon: '<rect x="15" y="12" width="18" height="24" rx="3"/>' +
+                '<path d="M15 18h18M24 5v7M24 36v7M20 25l4 4 4-7"/>'
         },
         {
-          id: 'pawn_ledger', name: 'Книга залогов', rarity: 'rare',
-          description: 'Ставка спина дешевле на 10%',
-          effects: [{ type: 'spinCostMult', value: 0.9 }]
+          id: 'magnetic_core', name: 'Магнитный сердечник', rarity: 'rare',
+          description: '+25% шанс выпадения Микрочипа и ×2 к его выплате',
+          effects: [
+            { type: 'symbolWeight', symbol: 'chip', value: 1.25 },
+            { type: 'symbolPayout', symbol: 'chip', value: 2 }
+          ],
+          icon: '<path d="M12 8v18a12 12 0 0 0 24 0V8"/><path d="M12 15h8M28 15h8"/>'
         },
         {
           id: 'neon_heart', name: 'Неоновое сердце', rarity: 'epic',
           description: 'Неоновый джокер выпадает в 1,5 раза чаще',
-          effects: [{ type: 'symbolWeight', symbol: 'neon', value: 1.5 }]
+          effects: [{ type: 'symbolWeight', symbol: 'neon', value: 1.5 }],
+          icon: '<path d="M24 40S8 30 8 19a8 8 0 0 1 16-3 8 8 0 0 1 16 3c0 11-16 21-16 21z"/>' +
+                '<path d="M26 15l-6 10h6l-2 8"/>'
+        },
+        {
+          id: 'quantum_resonator', name: 'Квантовый резонатор', rarity: 'epic',
+          description: 'Каждые 5 спинов — Неоновый джокер в центральном ряду',
+          effects: [{ type: 'guarantee', symbol: 'neon', row: 1, every: 5 }],
+          icon: '<circle cx="24" cy="24" r="3"/><ellipse cx="24" cy="24" rx="18" ry="7"/>' +
+                '<ellipse cx="24" cy="24" rx="18" ry="7" transform="rotate(60 24 24)"/>' +
+                '<ellipse cx="24" cy="24" rx="18" ry="7" transform="rotate(120 24 24)"/>'
         },
         {
           id: 'owner_seal', name: 'Печать владельца', rarity: 'legendary',
@@ -190,7 +238,17 @@
           effects: [
             { type: 'incomeMult', value: 1.25 },
             { type: 'tapMult', value: 1.25 }
-          ]
+          ],
+          icon: '<circle cx="24" cy="20" r="12"/>' +
+                '<path d="M24 14l2 4 4.5.6-3.3 3.1.8 4.5-4-2.2-4 2.2.8-4.5-3.3-3.1 4.5-.6z"/>' +
+                '<path d="M17 31l-3 12 10-5 10 5-3-12"/>'
+        },
+        {
+          id: 'line_breaker', name: 'Взломщик линий', rarity: 'legendary',
+          description: '30% шанс бесплатного Ре-спина после выигрыша',
+          effects: [{ type: 'respin', value: 0.3 }],
+          icon: '<path d="M38 24a14 14 0 1 1-4.1-9.9"/><path d="M38 8v8h-8"/>' +
+                '<path d="M25 15l-6 10h6l-2 8"/>'
         }
       ]
     },
@@ -206,6 +264,9 @@
       statusPoor: 'Тапните по прессу',
       statusUpgradeReady: 'Пресс можно улучшить',
       statusBetReady: 'Открыт множитель ставки',
+      statusTabsReady: 'Открыты кейсы и реликвии',
+      statusRespinGo: 'Ре-спин…',
+      statusRespin: 'Ре-спин!',
       statusTotal: 'всего',
       betLabel: 'Множитель',
       offlineTitle: 'Пресс собрал за',
@@ -214,7 +275,28 @@
       maxLevel: 'Максимум',
       levelShort: 'Ур.',
       perSec: '/сек',
-      lineForms: ['линия', 'линии', 'линий']
+      lineForms: ['линия', 'линии', 'линий'],
+      shardSign: '✦',
+      tabTerminal: 'Терминал',
+      tabCases: 'Кейсы',
+      relicsLabel: 'Реликвии',
+      caseTitle: 'Контрабандный кейс',
+      caseOpen: 'Открыть кейс',
+      caseOpenMore: 'Открыть ещё',
+      pityLabel: 'До гарантированной Редкой/Эпической',
+      pityReady: 'Следующий кейс — Редкая или выше',
+      collectionTitle: 'Коллекция',
+      collectionHint: 'Нажмите на реликвию, чтобы надеть или снять',
+      sheetTitle: 'Реликвии',
+      sheetEmpty: 'Пока пусто. Откройте кейс на вкладке «Кейсы».',
+      equip: 'Надеть',
+      unequip: 'Снять',
+      slotsFull: 'Все слоты заняты — сначала снимите реликвию',
+      newRelic: 'Новая реликвия',
+      dupRelic: 'Дубликат',
+      maxRelic: 'Максимальный уровень',
+      equippedNote: 'Установлена в слот',
+      refundNote: 'Возврат'
     }
   };
 

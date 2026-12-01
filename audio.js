@@ -229,6 +229,52 @@
       noise({ filter: 'highpass', freq: 3800, dur: 0.025, vol: 0.02, attack: 0.002 });
     },
 
+    /* Кейс: нарастающий мягкий «заряд» перед раскрытием */
+    caseCharge: function () {
+      noise({ filter: 'bandpass', freq: 300, freqTo: 1800, q: 1.1, dur: 0.7, vol: 0.05, attack: 0.4 });
+      tone({ freq: 110, slideTo: 165, type: 'sine', dur: 0.75, vol: 0.06, attack: 0.25 });
+    },
+
+    /* Открытие кейса: мягкий аккорд, тем богаче, чем выше редкость */
+    caseOpen: function (rarity) {
+      var rank = { common: 0, rare: 1, epic: 2, legendary: 3 }[rarity] || 0;
+      var chords = [
+        [261.63, 329.63, 392.0],
+        [293.66, 369.99, 440.0, 587.33],
+        [329.63, 415.3, 493.88, 659.25, 830.6],
+        [196.0, 261.63, 329.63, 392.0, 523.25, 659.25]
+      ];
+      var chord = chords[rank];
+      var i;
+      for (i = 0; i < chord.length; i++) {
+        tone({
+          freq: chord[i], type: i % 2 ? 'triangle' : 'sine',
+          dur: 0.9 + rank * 0.35, vol: 0.05, attack: 0.02 + rank * 0.01, delay: i * 0.035
+        });
+      }
+      tone({ freq: chord[0] / 2, type: 'sine', dur: 1.1 + rank * 0.4, vol: 0.05, attack: 0.03 });
+      if (rank >= 1) {
+        arpeggio([chord[1] * 2, chord[2] * 2, chord[chord.length - 1] * 2],
+          { type: 'sine', vol: 0.03, step: 0.09, dur: 0.7, delay: 0.18 });
+      }
+      if (rank >= 2) {
+        tone({ freq: chord[chord.length - 1] * 2, type: 'sine', dur: 1.6, vol: 0.025, delay: 0.4, attack: 0.08, detune: 6 });
+        noise({ filter: 'highpass', freq: 5200, dur: 0.6, vol: 0.012, attack: 0.1, delay: 0.1 });
+      }
+      if (rank >= 3) {
+        arpeggio([523.25, 659.25, 783.99, 1046.5, 1318.5],
+          { type: 'sine', vol: 0.04, step: 0.09, dur: 0.9, delay: 0.3 });
+        tone({ freq: 2093, type: 'sine', dur: 1.5, vol: 0.022, delay: 0.75, attack: 0.06 });
+      }
+    },
+
+    /* Сработала реликвия: тихий «звоночек» (gold — особый, green — бонус) */
+    relicProc: function (tone_) {
+      var g = tone_ === 'gold';
+      tone({ freq: g ? 880 : 987.77, type: 'sine', dur: 0.5, vol: 0.05, attack: 0.005 });
+      tone({ freq: g ? 1318.5 : 1480, type: 'sine', dur: 0.6, vol: 0.035, attack: 0.005, delay: 0.08 });
+    },
+
     /* Напряжение на докрутке 3-го барабана:
        нарастающий низкий гул + пульс, ускоряющийся к концу.
        duration — секунды. Автоматически затухает; stopTension() — раньше. */

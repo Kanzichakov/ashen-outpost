@@ -39,6 +39,11 @@
         </div>
       </div>
 
+      <div class="topbar__right">
+        <div class="shards" id="shards" aria-hidden="true" title="Осколки Эфира">
+          <span class="shards__sign">✦</span><span class="shards__value" id="shardsValue">0</span>
+        </div>
+
       <button class="icon-btn" id="soundBtn" type="button" aria-label="Звук" aria-pressed="true">
         <svg class="icon icon--on" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>
@@ -50,10 +55,13 @@
           <path d="M16 9.5l5 5M21 9.5l-5 5"/>
         </svg>
       </button>
+      </div>
     </header>
 
     <!-- ЦЕНТР: пресс и слот-терминал -->
     <main class="stage">
+
+      <div class="view" id="viewTerminal">
 
       <section class="card press-card" id="pressCard">
         <button class="press" id="pressBtn" type="button" aria-label="Пресс: нажмите, чтобы получить кредиты">
@@ -98,6 +106,16 @@
           <span class="terminal__status" id="slotStatus" data-tone="idle">Онлайн</span>
         </div>
 
+        <!-- Слоты реликвий: открываются вместе с вкладками -->
+        <div class="relic-wrap" id="relicWrap" aria-hidden="true">
+          <div class="relic-inner">
+            <div class="relics">
+              <span class="relics__label">Реликвии</span>
+              <div class="relics__slots" id="relicSlots"><!-- 3 кнопки создаются в main.js --></div>
+            </div>
+          </div>
+        </div>
+
         <div class="slot" id="slot">
           <div class="reel" data-reel="0"><div class="reel__strip"></div></div>
           <div class="reel" data-reel="1"><div class="reel__strip"></div></div>
@@ -110,6 +128,56 @@
           <span>Рекорд: <b id="bestWin">0</b>&nbsp;₵</span>
         </div>
       </section>
+
+      </div>
+
+      <!-- ВКЛАДКА «КЕЙСЫ» -->
+      <div class="view view--cases" id="cases" hidden>
+        <section class="card case-panel">
+          <div class="case-head">
+            <span class="case-head__title">Контрабандный кейс</span>
+            <span class="case-head__cost" id="caseCost">100 ✦</span>
+          </div>
+
+          <div class="case-stage">
+            <div class="case" id="caseCard">
+              <div class="case__face case__front" aria-hidden="true">
+                <svg class="case__crate" viewBox="0 0 48 48">
+                  <path d="M8 15l16-8 16 8v18l-16 8-16-8z"/>
+                  <path d="M8 15l16 8 16-8M24 23v18"/>
+                  <path d="M16 11l16 8" opacity=".5"/>
+                </svg>
+                <span class="case__hint">Контрабанда</span>
+              </div>
+              <div class="case__face case__back" id="caseBack"></div>
+            </div>
+          </div>
+
+          <div class="case-result" id="caseResult" aria-live="polite"></div>
+
+          <button class="btn-case" id="caseBtn" type="button">
+            <span class="btn-case__label" id="caseBtnLabel">Открыть кейс</span>
+            <span class="btn-case__cost" id="caseBtnCost">✦</span>
+          </button>
+
+          <div class="pity">
+            <div class="pity__row">
+              <span class="pity__label" id="pityLabel">До гарантированной Редкой/Эпической</span>
+              <b class="pity__value" id="pityValue">0/10</b>
+            </div>
+            <div class="pity__bar" id="pityBar"></div>
+          </div>
+        </section>
+
+        <section class="card collection">
+          <div class="collection__head">
+            <span>Коллекция</span>
+            <span class="collection__count" id="collCount">0/8</span>
+          </div>
+          <div class="collection__grid" id="collGrid"></div>
+          <div class="collection__hint">Нажмите на реликвию, чтобы надеть или снять</div>
+        </section>
+      </div>
 
     </main>
 
@@ -133,6 +201,30 @@
       </button>
     </footer>
 
+    <!-- НИЗ: вкладки (появляются после первых 100 ✦) -->
+    <nav class="tabs-wrap" id="tabsWrap" aria-hidden="true">
+      <div class="tabs-inner">
+        <div class="tabs" id="tabs" role="tablist">
+          <span class="tabs__thumb" id="tabThumb" aria-hidden="true"></span>
+          <button class="tab is-active" id="tabTerm" data-view="terminal" type="button" role="tab" aria-selected="true" tabindex="-1">Терминал</button>
+          <button class="tab" id="tabCases" data-view="cases" type="button" role="tab" aria-selected="false" tabindex="-1">Кейсы<span class="tab__dot" id="casesDot" aria-hidden="true"></span></button>
+        </div>
+      </div>
+    </nav>
+
+  </div>
+
+  <!-- Выбор реликвий -->
+  <div class="sheet" id="sheet" aria-hidden="true">
+    <div class="sheet__backdrop" id="sheetBackdrop"></div>
+    <div class="sheet__panel" role="dialog" aria-label="Реликвии">
+      <div class="sheet__grab" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <span class="sheet__title">Реликвии</span>
+        <button class="sheet__close" id="sheetClose" type="button" aria-label="Закрыть">×</button>
+      </div>
+      <div class="sheet__list" id="sheetList"></div>
+    </div>
   </div>
 
   <!-- Слой всплывающих цифр -->

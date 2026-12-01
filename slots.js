@@ -22,6 +22,7 @@
   var onTensionStart = function () {};
   var onTensionEnd = function () {};
   var weightModifier = function () { return 1; };
+  var multModifier = function () { return 1; };
 
   /* ---------- Символы ---------- */
 
@@ -114,15 +115,17 @@
       var ok = ids.every(function (id) { return id === symbolId || isWild(id); });
       if (ok) {
         var s = symbolById(symbolId);
+        var m = s.mult * (multModifier(s.id) || 1); // реликвии могут усиливать выплату символа
         wins.push({
           lineId: line.id,
           lineName: line.name,
           symbolId: s.id,
           symbolName: s.name,
-          mult: s.mult,
+          mult: m,
+          baseMult: s.mult,
           cells: line.cells
         });
-        total += s.mult;
+        total += m;
       }
     });
 
@@ -240,6 +243,13 @@
         ? forcedGrid(opts.forceWin.symbol, opts.forceWin.row)
         : randomGrid();
 
+      // принудительные символы (например, джокер от реликвии): [{col,row,symbol}]
+      if (opts.forceCells) {
+        opts.forceCells.forEach(function (f) {
+          if (target[f.col]) target[f.col][f.row] = f.symbol;
+        });
+      }
+
       var rows = D.slot.rows;
       var lastIdx = strips.length - 1;
       var stopped = 0;
@@ -328,6 +338,7 @@
       if (typeof opts.onTensionStart === 'function') onTensionStart = opts.onTensionStart;
       if (typeof opts.onTensionEnd === 'function') onTensionEnd = opts.onTensionEnd;
       if (typeof opts.weightModifier === 'function') weightModifier = opts.weightModifier;
+      if (typeof opts.multModifier === 'function') multModifier = opts.multModifier;
 
       reels = Array.prototype.slice.call(root.querySelectorAll('.reel'));
       strips = reels.map(function (r) { return r.querySelector('.reel__strip'); });
@@ -352,6 +363,10 @@
     getGrid: function () { return grid; },
     getSymbols: function () { return D.symbols.slice(); },
     getLines: function () { return D.slot.lines.slice(); },
+
+    setMultModifier: function (fn) {
+      multModifier = typeof fn === 'function' ? fn : function () { return 1; };
+    },
 
     setWeightModifier: function (fn) {
       weightModifier = typeof fn === 'function' ? fn : function () { return 1; };
