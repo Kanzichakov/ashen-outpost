@@ -1,32 +1,111 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#0a0806">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Власть и Кровь">
-<title>Власть и Кровь</title>
-<link rel="manifest" href="manifest.json">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%230a0806'/%3E%3Cg fill='%23f0c860' stroke='%23d4a030' stroke-width='8' stroke-linejoin='round'%3E%3Cpath d='M96 384 L96 224 L168 288 L256 160 L344 288 L416 224 L416 384 Z'/%3E%3Crect x='96' y='384' width='320' height='48' rx='8'/%3E%3C/g%3E%3Ccircle cx='96' cy='216' r='20' fill='%23f0c860'/%3E%3Ccircle cx='256' cy='152' r='22' fill='%23f0c860'/%3E%3Ccircle cx='416' cy='216' r='20' fill='%23f0c860'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Мегалофобия</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
-<body data-side="none">
-<div id="app"></div>
-<script>
-(function(){
-  var v = Date.now();
-  var css = document.createElement('link');
-  css.rel = 'stylesheet';
-  css.href = 'style.css?v=' + v;
-  document.head.appendChild(css);
-  var js = document.createElement('script');
-  js.src = 'game.js?v=' + v;
-  js.async = false;
-  document.body.appendChild(js);
-})();
-</script>
+<body>
+  <div id="app" class="app">
+
+    <!-- ===== ИГРОВОЙ ЭКРАН ===== -->
+    <canvas id="game" class="game-canvas"></canvas>
+
+    <!-- Виньетка / атмосферный слой поверх канваса -->
+    <div class="vignette" aria-hidden="true"></div>
+
+    <!-- ===== HUD СВЕРХУ ===== -->
+    <header id="hud" class="hud" aria-hidden="false">
+
+      <div class="hud-row">
+        <span class="hud-label">ПАНИКА</span>
+        <div class="bar bar-panic" role="progressbar" aria-label="Шкала паники"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="panicFill" class="bar-fill"></div>
+          <div class="bar-ticks" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <div class="hud-row">
+        <span class="hud-label">ФОНАРЬ</span>
+        <div class="bar bar-lamp" role="progressbar" aria-label="Заряд фонаря"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <div id="lampFill" class="bar-fill"></div>
+        </div>
+      </div>
+
+    </header>
+
+    <!-- ===== СЕНСОРНОЕ УПРАВЛЕНИЕ СНИЗУ ===== -->
+    <nav id="controls" class="controls" aria-label="Управление">
+
+      <div class="controls-side controls-left">
+        <button id="btnLeft" class="pad pad-move" type="button"
+                aria-label="Идти влево">
+          <span class="pad-glyph">◀</span>
+        </button>
+        <button id="btnRight" class="pad pad-move" type="button"
+                aria-label="Идти вправо">
+          <span class="pad-glyph">▶</span>
+        </button>
+      </div>
+
+      <div class="controls-side controls-right">
+        <button id="btnHide" class="pad pad-hide" type="button"
+                aria-label="Скрыться / присесть">
+          <span class="pad-glyph">▼</span>
+          <span class="pad-caption">СКРЫТЬСЯ</span>
+        </button>
+        <button id="btnLamp" class="pad pad-lamp" type="button"
+                aria-label="Фонарь">
+          <span class="pad-glyph">✦</span>
+          <span class="pad-caption">ФОНАРЬ</span>
+        </button>
+      </div>
+
+    </nav>
+
+    <!-- ===== ЭКРАН СТАРТА ===== -->
+    <section id="startScreen" class="overlay overlay-start">
+      <div class="overlay-inner">
+        <h1 class="title">МЕГАЛОФОБИЯ</h1>
+        <p class="subtitle">они смотрят сверху</p>
+
+        <ul class="hints">
+          <li>◀ ▶ — идти</li>
+          <li>▼ — присесть и спрятаться</li>
+          <li>✦ — фонарь</li>
+          <li>не смотри на них слишком долго</li>
+        </ul>
+
+        <button id="btnStart" class="btn-primary" type="button">
+          НАЧАТЬ СПУСК
+        </button>
+        <p class="micro">нажми, чтобы включить звук</p>
+      </div>
+    </section>
+
+    <!-- ===== ЭКРАН ПОРАЖЕНИЯ ===== -->
+    <section id="gameOverScreen" class="overlay overlay-dead" hidden>
+      <div class="overlay-inner">
+        <h2 class="dead-title">ПАНИКА</h2>
+        <p class="dead-text">Ты не выдержал их взгляда.</p>
+        <p id="deadStats" class="dead-stats"></p>
+
+        <button id="btnRestart" class="btn-primary" type="button">
+          ПОПРОБОВАТЬ СНОВА
+        </button>
+      </div>
+    </section>
+
+  </div>
+
+  <script src="game.js"></script>
 </body>
 </html>
