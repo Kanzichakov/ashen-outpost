@@ -1,0 +1,21 @@
+{
+  "name": "Власть и Кровь",
+  "short_name": "Власть и Кровь",
+  "description": "Пошаговая политическая стратегия в мире Warcraft: Совет, указы, походы и династии.",
+  "lang": "ru",
+  "dir": "ltr",
+  "start_url": "/ashen-outpost/index.html",
+  "scope": "/ashen-outpost/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0806",
+  "theme_color": "#0a0806",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%230a0806'/%3E%3Cg fill='%23f0c860' stroke='%23d4a030' stroke-width='8' stroke-linejoin='round'%3E%3Cpath d='M96 384 L96 224 L168 288 L256 160 L344 288 L416 224 L416 384 Z'/%3E%3Crect x='96' y='384' width='320' height='48' rx='8'/%3E%3C/g%3E%3Ccircle cx='96' cy='216' r='20' fill='%23f0c860'/%3E%3Ccircle cx='256' cy='152' r='22' fill='%23f0c860'/%3E%3Ccircle cx='416' cy='216' r='20' fill='%23f0c860'/%3E%3Ccircle cx='256' cy='416' r='12' fill='%23d4a030'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
