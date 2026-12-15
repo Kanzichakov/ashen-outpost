@@ -1533,11 +1533,31 @@ const Game = {
       '</div>';
   },
 
+  renderCompactHeader: function(){
+    const s = this.state;
+    const shieldActive = this.isShieldActive();
+    const hasGrudges = s.grudges && s.grudges.length > 0;
+    return '<div class="compact-header">' +
+      '<div class="ch-left">' +
+        '<button class="ch-nick-btn" onclick="Game.openNickEditor()">' +
+          '<i class="fa-solid fa-user-pen"></i>' +
+          '<span class="ch-nick-name">' + (s.playerNick || 'Правитель') + '</span>' +
+        '</button>' +
+        '<span class="ch-info" title="Эпоха"><i class="fa-solid fa-hourglass-half"></i><b>' + s.era + '</b></span>' +
+        '<span class="ch-info" title="Этап похода"><i class="fa-solid fa-compass"></i><b>' + (s.expeditionStage + 1) + '</b></span>' +
+      '</div>' +
+      '<div class="ch-right">' +
+        '<span class="ch-relics" title="Реликвии"><i class="fa-solid fa-gem"></i><b>' + s.expedition.relics + '</b></span>' +
+        (shieldActive ? '<div class="ch-shield" title="Щит мира"><i class="fa-solid fa-shield-halved"></i></div>' : '') +
+        '<button class="icon-btn' + (hasGrudges ? ' has-alert' : '') + '" onclick="Game.openWorldLeaderboard()" title="Рейтинг"><i class="fa-solid fa-trophy"></i></button>' +
+      '</div>' +
+    '</div>';
+  },
+
   renderMain: function(app){
     app.innerHTML =
       '<div class="screen animate-in">' +
-        this.renderEraBar() +
-        this.renderTopBar() +
+        this.renderCompactHeader() +
         this.renderWorldNews() +
         this.renderResourceBar() +
         this.renderSupportBar() +
@@ -1545,28 +1565,6 @@ const Game = {
         '<div class="cta-area"><button class="cta" onclick="Game.endTurn()">Следующий ход ▶</button></div>' +
         this.renderTabBar() +
       '</div>';
-  },
-
-  renderEraBar: function(){
-    const s = this.state;
-    return '<div class="era-bar">' +
-      '<span class="eb-item"><i class="fa-solid fa-hourglass-half"></i> Эпоха <b>' + s.era + '</b></span>' +
-      '<span class="eb-item"><i class="fa-solid fa-compass"></i> Этап <b>' + (s.expeditionStage + 1) + '</b></span>' +
-      '<span class="eb-item"><i class="fa-solid fa-gem"></i> Реликвии <b>' + s.expedition.relics + '</b></span>' +
-    '</div>';
-  },
-
-  renderTopBar: function(){
-    const s = this.state;
-    const shieldActive = this.isShieldActive();
-    const hasGrudges = s.grudges && s.grudges.length > 0;
-    return '<div class="top-bar">' +
-      '<button class="nick-btn" onclick="Game.openNickEditor()"><i class="fa-solid fa-user-pen"></i> ' + (s.playerNick || 'Правитель') + '</button>' +
-      '<div class="top-bar-actions">' +
-        (shieldActive ? '<div class="icon-btn" style="border-color:var(--success); color:var(--success)" title="Щит мира"><i class="fa-solid fa-shield-halved"></i></div>' : '') +
-        '<button class="icon-btn' + (hasGrudges ? ' has-alert' : '') + '" onclick="Game.openWorldLeaderboard()" title="Рейтинг"><i class="fa-solid fa-trophy"></i></button>' +
-      '</div>' +
-    '</div>';
   },
 
   renderWorldNews: function(){
@@ -1633,7 +1631,13 @@ const Game = {
     let html = '<div class="section-title">' + config.fullName + '</div>';
     html += '<div class="faction-card" onclick="Game.openFactionModal(\'player\')" style="border-left-color:#f0c860">' +
       '<div class="f-top">' +
-        '<div class="f-name"><i class="fa-solid fa-crown f-icon" style="color:#f0c860"></i>' + config.playerSide + '<i class="fa-solid fa-chevron-right f-chevron"></i></div>' +
+        '<div class="f-name">' +
+          '<div class="f-medallion" style="border-color:#f0c860; box-shadow:0 0 10px #f0c86055, inset 0 0 6px #f0c86033">' +
+            '<i class="fa-solid fa-crown" style="color:#f0c860"></i>' +
+          '</div>' +
+          '<span class="f-title">' + config.playerSide + '</span>' +
+          '<i class="fa-solid fa-chevron-right f-chevron"></i>' +
+        '</div>' +
         '<div class="f-seats">' + s.playerSeats + ' мест</div>' +
       '</div>' +
       '<div class="f-desc">Твои верные сторонники. Всегда голосуют ЗА.</div>' +
@@ -1644,12 +1648,20 @@ const Game = {
       const fColor = Game.getFactionColor(f.id);
       html += '<div class="faction-card" onclick="Game.openFactionModal(\'' + f.id + '\')" style="border-left-color:' + fColor + '">' +
         '<div class="f-top">' +
-          '<div class="f-name"><i class="fa-solid ' + fIcon + ' f-icon" style="color:' + fColor + '"></i>' + f.name + '<i class="fa-solid fa-chevron-right f-chevron"></i></div>' +
+          '<div class="f-name">' +
+            '<div class="f-medallion" style="border-color:' + fColor + '; box-shadow:0 0 10px ' + fColor + '55, inset 0 0 6px ' + fColor + '33">' +
+              '<i class="fa-solid ' + fIcon + '" style="color:' + fColor + '"></i>' +
+            '</div>' +
+            '<span class="f-title">' + f.name + '</span>' +
+            '<i class="fa-solid fa-chevron-right f-chevron"></i>' +
+          '</div>' +
           '<div class="f-seats">' + f.seats + ' мест</div>' +
         '</div>' +
         '<div class="f-desc">' + f.desc + '</div>' +
         '<div class="f-mood-row">' +
-          '<div class="f-mood-bar"><div class="f-mood-fill" style="width:' + f.mood + '%;background:' + moodColor + '"></div></div>' +
+          '<div class="f-mood-bar">' +
+            '<div class="f-mood-fill" style="width:' + f.mood + '%; background: linear-gradient(90deg, ' + moodColor + 'cc, ' + moodColor + '); box-shadow: 0 0 8px ' + moodColor + '80;"></div>' +
+          '</div>' +
           '<div class="f-mood-val" style="color:' + moodColor + '">' + f.mood + '</div>' +
         '</div>' +
       '</div>';
