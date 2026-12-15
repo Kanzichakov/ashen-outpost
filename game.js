@@ -3,17 +3,15 @@
 
   /* ================================================================
      DOM ССЫЛКИ
+     (элементы паники и кнопки «СКРЫТЬСЯ» удалены из HTML)
      ================================================================ */
   const canvas          = document.getElementById('game');
   const beaconFill      = document.getElementById('beacon-fill');
   const beaconDist      = document.getElementById('beacon-dist');
-  const panicFill       = document.getElementById('panic-fill');
-  const panicValue      = document.getElementById('panic-value');
   const batteryFill     = document.getElementById('battery-fill');
   const batteryValue    = document.getElementById('battery-value');
   const btnForward      = document.getElementById('btn-forward');
   const btnBack         = document.getElementById('btn-back');
-  const btnHide         = document.getElementById('btn-hide');
   const btnFlashlight   = document.getElementById('btn-flashlight');
   const lookZone        = document.getElementById('look-zone');
   const startScreen     = document.getElementById('start-screen');
@@ -39,7 +37,7 @@
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setClearColor(SKY_COLOR);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY_COLOR);
@@ -49,13 +47,87 @@
     75,
     window.innerWidth / window.innerHeight,
     0.1,
-    2200
+    2400
   );
   camera.position.set(0, 1.7, 0);
   scene.add(camera);
 
   /* ================================================================
-     ПРОЦЕДУРНЫЕ ТЕКСТУРЫ (скрытый canvas)
+     ПОСТОБРАБОТКА (EffectComposer + UnrealBloomPass)
+     Динамическая загрузка скриптов из examples/js, если их нет.
+     ================================================================ */
+  let composer = null;
+  let useComposer = false;
+  let bloomPassRef = null;
+
+  function tryInitComposer() {
+    if (typeof THREE === 'undefined') return false;
+    if (typeof THREE.EffectComposer === 'undefined') return false;
+    if (typeof THREE.RenderPass === 'undefined') return false;
+    if (typeof THREE.UnrealBloomPass === 'undefined') return false;
+
+    try {
+      composer = new THREE.EffectComposer(renderer);
+      composer.setSize(window.innerWidth, window.innerHeight);
+      composer.addPass(new THREE.RenderPass(scene, camera));
+
+      bloomPassRef = new THREE.UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.62,
+        0.72,
+        0.82
+      );
+      composer.addPass(bloomPassRef);
+
+      useComposer = true;
+      return true;
+    } catch (e) {
+      composer = null;
+      useComposer = false;
+      return false;
+    }
+  }
+
+  function loadScriptSequential(list, onDone) {
+    let idx = 0;
+    function step() {
+      if (idx >= list.length) { onDone(); return; }
+      const s = document.createElement('script');
+      s.src = list[idx];
+      s.async = false;
+      s.onload = function () { idx++; step(); };
+      s.onerror = function () { idx++; step(); };
+      document.head.appendChild(s);
+    }
+    step();
+  }
+
+  function loadPostProcessing() {
+    if (tryInitComposer()) return;
+
+    const base = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
+    const files = [
+      'shaders/CopyShader.js',
+      'shaders/LuminosityHighPassShader.js',
+      'postprocessing/Pass.js',
+      'postprocessing/EffectComposer.js',
+      'postprocessing/RenderPass.js',
+      'postprocessing/ShaderPass.js',
+      'postprocessing/UnrealBloomPass.js'
+    ];
+    loadScriptSequential(files, function () {
+      tryInitComposer();
+    });
+
+    setTimeout(function () {
+      if (!useComposer) tryInitComposer();
+    }, 3500);
+  }
+
+  loadPostProcessing();
+
+  /* ================================================================
+     ПРОЦЕДУРНЫЕ ТЕКСТУРЫ
      ================================================================ */
   function createNoiseTexture(size, brightness, contrast) {
     const c = document.createElement('canvas');
@@ -87,26 +159,26 @@
     c.width = c.height = size;
     const ctx = c.getContext('2d');
 
-    ctx.fillStyle = '#b8bcc2';
+    /* Тёмно-графитовый фон */
+    ctx.fillStyle = '#222830';
     ctx.fillRect(0, 0, size, size);
 
     const img = ctx.getImageData(0, 0, size, size);
     const d = img.data;
     for (let i = 0; i < d.length; i += 4) {
-      const n = (Math.random() - 0.5) * 55;
+      const n = (Math.random() - 0.5) * 42;
       d[i]     = Math.max(0, Math.min(255, d[i] + n));
       d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
       d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
     }
     ctx.putImageData(img, 0, 0);
 
-    /* Мягкие полупрозрачные трещины */
     ctx.shadowBlur = 2.5;
-    ctx.shadowColor = 'rgba(28, 32, 40, 0.35)';
+    ctx.shadowColor = 'rgba(180, 200, 220, 0.22)';
 
     for (let i = 0; i < 42; i++) {
-      ctx.strokeStyle = 'rgba(28, 32, 40, 0.3)';
-      ctx.lineWidth = 0.35 + Math.random() * 1.0;
+      ctx.strokeStyle = 'rgba(20, 26, 34, 0.5)';
+      ctx.lineWidth = 0.35 + Math.random() * 0.9;
       ctx.beginPath();
       let x = Math.random() * size;
       let y = Math.random() * size;
@@ -124,12 +196,12 @@
 
     for (let i = 0; i < 260; i++) {
       ctx.fillStyle = 'rgba(' +
-        (80 + Math.random() * 90 | 0) + ',' +
-        (84 + Math.random() * 90 | 0) + ',' +
-        (90 + Math.random() * 90 | 0) + ',0.1)';
+        (40 + Math.random() * 40 | 0) + ',' +
+        (46 + Math.random() * 40 | 0) + ',' +
+        (54 + Math.random() * 40 | 0) + ',0.18)';
       const px = Math.random() * size;
       const py = Math.random() * size;
-      const r = Math.random() * 2.5;
+      const r = Math.random() * 2.4;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();
@@ -208,6 +280,93 @@
   scene.add(flashlight.target);
 
   /* ================================================================
+     КУПОЛ НЕБА (градиент + звёзды + облака)
+     ================================================================ */
+  function createSkyTexture() {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 512;
+    const ctx = c.getContext('2d');
+
+    /* Вертикальный градиент от тёмно-синего к чёрно-синему */
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0.0, '#05080f');
+    grad.addColorStop(0.35, '#08111c');
+    grad.addColorStop(0.75, '#0a1420');
+    grad.addColorStop(1.0, '#0c1622');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1024, 512);
+
+    /* Звёзды */
+    for (let i = 0; i < 700; i++) {
+      const x = Math.random() * 1024;
+      const y = Math.random() * 340;
+      const r = Math.random() * 1.5 + 0.25;
+      const b = 0.25 + Math.random() * 0.75;
+      const tint = Math.random();
+      let color;
+      if (tint < 0.75) color = 'rgba(220, 232, 255, ' + b + ')';
+      else if (tint < 0.9) color = 'rgba(255, 240, 210, ' + b + ')';
+      else color = 'rgba(200, 220, 255, ' + b + ')';
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    /* Несколько ярких звёзд с ореолом */
+    for (let i = 0; i < 18; i++) {
+      const x = Math.random() * 1024;
+      const y = Math.random() * 300;
+      const r = 1.6 + Math.random() * 1.4;
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
+      halo.addColorStop(0, 'rgba(240, 250, 255, 0.85)');
+      halo.addColorStop(0.4, 'rgba(200, 220, 255, 0.25)');
+      halo.addColorStop(1, 'rgba(200, 220, 255, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    /* Далёкие облака в нижней части купола */
+    for (let i = 0; i < 30; i++) {
+      const cx = Math.random() * 1024;
+      const cy = 300 + Math.random() * 210;
+      const rx = 90 + Math.random() * 200;
+      const ry = 22 + Math.random() * 55;
+      const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
+      cg.addColorStop(0, 'rgba(36, 52, 74, 0.42)');
+      cg.addColorStop(0.55, 'rgba(28, 42, 62, 0.22)');
+      cg.addColorStop(1, 'rgba(28, 42, 62, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = 2;
+    return tex;
+  }
+
+  const skyDomeGeo = new THREE.SphereGeometry(1400, 48, 32);
+  const skyDomeMat = new THREE.MeshBasicMaterial({
+    map: createSkyTexture(),
+    side: THREE.BackSide,
+    fog: false,
+    depthWrite: false
+  });
+  const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+  scene.add(skyDome);
+
+  /* ================================================================
      ШУМ / ЛАНДШАФТ
      ================================================================ */
   function hash2(x, y) {
@@ -253,7 +412,7 @@
   }
 
   /* ================================================================
-     ЗЕМЛЯ
+     ЗЕМЛЯ (без шахматных вершинных цветов, тёмный материал)
      ================================================================ */
   const TERRAIN_SIZE = 900;
   const TERRAIN_SEG  = 160;
@@ -271,27 +430,13 @@
   }
   terrainGeo.computeVertexNormals();
 
-  const tColors = new Float32Array(tPos.count * 3);
-  for (let i = 0; i < tPos.count; i++) {
-    const x = tPos.getX(i);
-    const z = tPos.getZ(i);
-    const h = tPos.getY(i);
-    const n = fbm(x * 0.03 + 100, z * 0.03 + 50, 3);
-    const t = Math.max(0, Math.min(1, (h + 4) / 8));
-    const bright = 0.55 + n * 0.22 + t * 0.18;
-    tColors[i * 3]     = bright * 0.72;
-    tColors[i * 3 + 1] = bright * 0.78;
-    tColors[i * 3 + 2] = bright * 0.88;
-  }
-  terrainGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
-
   const terrainMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+    color: 0x11171f,
     map: terrainMapTex,
     bumpMap: terrainBumpTex,
     bumpScale: 0.15,
-    roughness: 0.94,
-    metalness: 0.06
+    roughness: 0.96,
+    metalness: 0.08
   });
   const terrain = new THREE.Mesh(terrainGeo, terrainMat);
   scene.add(terrain);
@@ -431,6 +576,41 @@
   glow.position.y = 25;
   beaconGroup.add(glow);
 
+  /* Объёмный световой конус вниз от вершины маяка */
+  (function addBeaconDownCone() {
+    const geo = new THREE.ConeGeometry(15, 22, 18, 1, true);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x88ffee,
+      transparent: true,
+      opacity: 0.08,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false
+    });
+    const cone = new THREE.Mesh(geo, mat);
+    cone.position.y = 14;
+    beaconGroup.add(cone);
+  })();
+
+  /* Объёмный световой конус вверх от вершины маяка */
+  (function addBeaconUpCone() {
+    const geo = new THREE.ConeGeometry(14, 60, 18, 1, true);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x88ffee,
+      transparent: true,
+      opacity: 0.06,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false
+    });
+    const cone = new THREE.Mesh(geo, mat);
+    cone.rotation.x = Math.PI;
+    cone.position.y = 55;
+    beaconGroup.add(cone);
+  })();
+
   /* ================================================================
      ГИГАНТСКИЕ СООРУЖЕНИЯ
      ================================================================ */
@@ -468,6 +648,25 @@
     opacity: 0.9,
     fog: false
   });
+
+  /* Материал объёмных световых конусов */
+  const lightConeMatRed = new THREE.MeshBasicMaterial({
+    color: 0xff3322,
+    transparent: true,
+    opacity: 0.05,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    fog: false
+  });
+
+  function addLightCone(parent, x, y, z, height, radius, mat) {
+    const geo = new THREE.ConeGeometry(radius, height, 14, 1, true);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  }
 
   function addCable(group, start, end, sag, radius) {
     const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
@@ -567,7 +766,6 @@
     addCrossbeams(group, w, h, d, megaMatDark);
     addWindows(group, w, h, d, 6);
 
-    /* Кабели уходят в землю (y = -2), толщина уменьшена в 2 раза */
     addCable(
       group,
       new THREE.Vector3(-w * 0.35, h * 0.92, d * 0.45),
@@ -597,6 +795,13 @@
     const dotLight = new THREE.PointLight(0xff2a1a, 1.6, 110, 1);
     dotLight.position.set(0, h + 4, 0);
     group.add(dotLight);
+
+    /* Объёмный красный конус над монолитом */
+    const cone = addLightCone(
+      group, 0, h + 4 + h * 0.25, 0,
+      h * 0.55, w * 0.55, lightConeMatRed
+    );
+    cone.rotation.x = Math.PI;
 
     scene.add(group);
 
@@ -674,6 +879,18 @@
         light: ringLight
       });
 
+      /* Световой конус-прожектор от кольца вверх */
+      const rCone = addLightCone(
+        group,
+        0,
+        ring.position.y + height * 0.16,
+        0,
+        height * 0.32,
+        r * 0.4,
+        lightConeMatRed
+      );
+      rCone.rotation.x = Math.PI;
+
       const ringRibs = 6;
       for (let j = 0; j < ringRibs; j++) {
         const ang = (j / ringRibs) * Math.PI * 2;
@@ -693,7 +910,6 @@
 
     addWindows(group, height * 0.16, height * 0.7, height * 0.16, 5);
 
-    /* Кабели к земле, толщина уменьшена в 2 раза */
     addCable(
       group,
       new THREE.Vector3(height * 0.12, height * 0.85, height * 0.12),
@@ -845,7 +1061,7 @@
     return group;
   }
 
-  /* --- Гиганты: ближайшие монолиты отодвинуты на 25 м дальше --- */
+  /* --- Гиганты --- */
   createMonolith(-61, -74, 18, 170, 18);
   createMechGiant(-75, -85, 160);
   createStatue(-55, -105, 190);
@@ -853,10 +1069,123 @@
   createMechGiant(-90, -100, 180);
   createStatue(-30, -130, 200);
 
-  /* --- Дальние гиганты для силуэтов на горизонте --- */
   createMechGiant(-170, -200, 230);
   createStatue(140, -180, 240);
   createMonolith(90, -140, 26, 210, 26);
+
+  /* ================================================================
+     ЛЕВИАФАНЫ (исполинские парящие силуэты в тумане)
+     ================================================================ */
+  const leviathans = [];
+
+  function createLeviathan(startX, startY, startZ, size, driftSpeed) {
+    const group = new THREE.Group();
+    group.position.set(startX, startY, startZ);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x0a1420,
+      roughness: 0.92,
+      metalness: 0.25,
+      fog: true
+    });
+
+    /* Основное тело — сильно вытянутый эллипсоид */
+    const body = new THREE.Mesh(
+      new THREE.SphereGeometry(size, 22, 16),
+      bodyMat
+    );
+    body.scale.set(3.6, 0.85, 1.15);
+    group.add(body);
+
+    /* Голова */
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(size * 0.55, 16, 12),
+      bodyMat
+    );
+    head.position.set(size * 3.2, 0, 0);
+    head.scale.set(1.4, 0.9, 0.9);
+    group.add(head);
+
+    /* Хвост из нескольких сегментов */
+    for (let i = 0; i < 5; i++) {
+      const segSize = size * (0.36 - i * 0.055);
+      if (segSize < size * 0.05) break;
+      const seg = new THREE.Mesh(
+        new THREE.SphereGeometry(segSize, 12, 10),
+        bodyMat
+      );
+      seg.position.set(
+        -size * (3.4 + i * 0.95),
+        Math.sin(i * 0.9) * size * 0.1,
+        Math.sin(i * 0.6) * size * 0.25
+      );
+      seg.scale.set(1.6, 0.7, 0.7);
+      group.add(seg);
+    }
+
+    /* Плавники по бокам */
+    const finGeo = new THREE.ConeGeometry(size * 0.55, size * 0.55, 5);
+    for (let side = -1; side <= 1; side += 2) {
+      const fin = new THREE.Mesh(finGeo, bodyMat);
+      fin.position.set(0, -size * 0.35, side * size * 0.85);
+      fin.rotation.z = side * 0.4;
+      fin.rotation.x = side * 0.35;
+      group.add(fin);
+    }
+
+    /* Верхний плавник */
+    const topFin = new THREE.Mesh(finGeo, bodyMat);
+    topFin.position.set(0, size * 0.6, 0);
+    topFin.rotation.z = 0;
+    group.add(topFin);
+
+    /* Светящиеся точки на брюхе */
+    const dots = [];
+    const dotCount = 10;
+    for (let i = 0; i < dotCount; i++) {
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(size * 0.055, 8, 6),
+        new THREE.MeshBasicMaterial({
+          color: 0x88ffee,
+          fog: false,
+          transparent: true,
+          opacity: 0.9
+        })
+      );
+      dot.position.set(
+        -size * 2.5 + (i / (dotCount - 1)) * size * 5,
+        -size * 0.35,
+        (Math.random() - 0.5) * size * 0.7
+      );
+      group.add(dot);
+      dots.push(dot);
+    }
+
+    /* Тусклые красные глаза */
+    for (let side = -1; side <= 1; side += 2) {
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(size * 0.08, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0xff2a1a, fog: false })
+      );
+      eye.position.set(size * 3.6, size * 0.15, side * size * 0.4);
+      group.add(eye);
+    }
+
+    scene.add(group);
+
+    leviathans.push({
+      group: group,
+      dots: dots,
+      driftSpeed: driftSpeed,
+      baseY: startY,
+      phase: Math.random() * Math.PI * 2
+    });
+
+    return group;
+  }
+
+  createLeviathan(-280, 170, -260, 22, 3.2);
+  createLeviathan(360, 210, -420, 32, 2.4);
 
   /* ================================================================
      ЧАСТИЦЫ ПЫЛИ
@@ -879,7 +1208,7 @@
       z: (Math.random() - 0.5) * 0.3
     });
 
-    const b = 0.45 + Math.random() * 0.45;
+    const b = 0.55 + Math.random() * 0.45;
     particleColors[i * 3]     = b * 0.98;
     particleColors[i * 3 + 1] = b * 0.92;
     particleColors[i * 3 + 2] = b * 0.78;
@@ -1033,29 +1362,6 @@
     osc.stop(now + 0.05);
   }
 
-  function playHeartbeat(intensity) {
-    if (!audio.initialised) return;
-    const ctx = audio.ctx;
-    const now = ctx.currentTime;
-
-    for (let i = 0; i < 2; i++) {
-      const start = now + i * 0.14;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = 55 - i * 8;
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(0.28 * intensity, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.18);
-
-      osc.connect(gain);
-      gain.connect(audio.master);
-      osc.start(start);
-      osc.stop(start + 0.22);
-    }
-  }
-
   function playGiantRumble() {
     if (!audio.initialised) return;
     const ctx = audio.ctx;
@@ -1078,15 +1384,13 @@
   }
 
   /* ================================================================
-     СОСТОЯНИЕ ИГРЫ
+     СОСТОЯНИЕ ИГРЫ (без паники, без скрытности)
      ================================================================ */
   const state = {
     running: false,
     gameTime: 0,
-    panic: 0,
     battery: 1.0,
     flashlightOn: false,
-    hidden: false,
     playerX: 0,
     playerZ: 0,
     yaw: 0,
@@ -1099,9 +1403,7 @@
     movingBack: false,
     playerMoved: 0,
     walkingSpeed: 4.5,
-    crouchSpeed: 2.0,
-    hintShown: { flashlight: false, forward: false, hide: false },
-    heartbeatTimer: 0,
+    hintShown: { flashlight: false, forward: false },
     initialBeaconDist: Math.hypot(beaconPos.x, beaconPos.z)
   };
 
@@ -1163,6 +1465,7 @@
      КНОПКИ ДВИЖЕНИЯ
      ================================================================ */
   function bindHoldButton(btn, onDown, onUp) {
+    if (!btn) return;
     btn.addEventListener('touchstart', function (e) {
       e.preventDefault();
       btn.classList.add('is-on');
@@ -1208,56 +1511,34 @@
   );
 
   /* ================================================================
-     КНОПКА «СКРЫТЬСЯ»
-     ================================================================ */
-  function toggleHide() {
-    if (!state.running) return;
-    state.hidden = !state.hidden;
-    btnHide.classList.toggle('is-on', state.hidden);
-    if (state.hidden) {
-      state.targetCameraY = 0.75;
-      state.hintShown.hide = true;
-      btnHide.classList.remove('is-hint');
-    } else {
-      state.targetCameraY = 1.7;
-    }
-  }
-
-  btnHide.addEventListener('touchstart', function (e) {
-    e.preventDefault();
-    toggleHide();
-  }, { passive: false });
-
-  btnHide.addEventListener('click', function (e) {
-    e.preventDefault();
-    toggleHide();
-  });
-
-  /* ================================================================
      КНОПКА «ФОНАРЬ»
      ================================================================ */
   function toggleFlashlight() {
     if (!state.running) return;
     if (state.battery <= 0.02 && !state.flashlightOn) return;
     state.flashlightOn = !state.flashlightOn;
-    btnFlashlight.classList.toggle('is-on', state.flashlightOn);
-    btnFlashlight.classList.toggle('active', state.flashlightOn);
-    if (state.flashlightOn) {
-      state.hintShown.flashlight = true;
-      btnFlashlight.classList.remove('is-hint');
+    if (btnFlashlight) {
+      btnFlashlight.classList.toggle('is-on', state.flashlightOn);
+      btnFlashlight.classList.toggle('active', state.flashlightOn);
+      if (state.flashlightOn) {
+        state.hintShown.flashlight = true;
+        btnFlashlight.classList.remove('is-hint');
+      }
     }
     playClick();
   }
 
-  btnFlashlight.addEventListener('touchstart', function (e) {
-    e.preventDefault();
-    toggleFlashlight();
-  }, { passive: false });
+  if (btnFlashlight) {
+    btnFlashlight.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      toggleFlashlight();
+    }, { passive: false });
 
-  btnFlashlight.addEventListener('click', function (e) {
-    e.preventDefault();
-    toggleFlashlight();
-  });
+    btnFlashlight.addEventListener('click', function (e) {
+      e.preventDefault();
+      toggleFlashlight();
+    });
+  }
 
   /* ================================================================
      СТАРТ / КОНЕЦ
@@ -1265,10 +1546,8 @@
   function startGame() {
     state.running        = true;
     state.gameTime       = 0;
-    state.panic          = 0;
     state.battery        = 1.0;
     state.flashlightOn   = false;
-    state.hidden         = false;
     state.playerX        = 0;
     state.playerZ        = 0;
     state.yaw            = Math.atan2(-beaconPos.x, -beaconPos.z);
@@ -1280,15 +1559,18 @@
     state.movingForward  = false;
     state.movingBack     = false;
     state.playerMoved    = 0;
-    state.heartbeatTimer = 0;
-    state.hintShown      = { flashlight: false, forward: false, hide: false };
+    state.hintShown      = { flashlight: false, forward: false };
 
-    btnHide.classList.remove('is-on');
-    btnFlashlight.classList.remove('is-on', 'active', 'is-hint');
-    btnForward.classList.remove('is-on', 'is-hint');
-    btnBack.classList.remove('is-on');
-
-    btnFlashlight.classList.add('is-hint');
+    if (btnFlashlight) {
+      btnFlashlight.classList.remove('is-on', 'active', 'is-hint');
+      btnFlashlight.classList.add('is-hint');
+    }
+    if (btnForward) {
+      btnForward.classList.remove('is-on', 'is-hint');
+    }
+    if (btnBack) {
+      btnBack.classList.remove('is-on');
+    }
 
     camera.position.set(0, 1.7, 0);
     camera.fov = 75;
@@ -1314,7 +1596,7 @@
     state.running = false;
 
     endTitle.textContent    = won ? 'ТЫ ДОБРАЛСЯ' : 'ТЫ ПОГИБ';
-    endSubtitle.textContent = won ? 'МАЯК ПОЗАДИ ТЕБЯ' : 'ОНИ ТЕБЯ ЗАМЕТИЛИ';
+    endSubtitle.textContent = won ? 'МАЯК ПОЗАДИ ТЕБЯ' : 'ТЫ ВЫШЕЛ ИЗ ТУМАНА';
 
     const dist = Math.hypot(beaconPos.x - state.playerX, beaconPos.z - state.playerZ);
     endStats.textContent = 'ДИСТАНЦИЯ ДО МАЯКА: ' + Math.round(dist) + ' М';
@@ -1355,67 +1637,57 @@
      HUD / ПОДСКАЗКИ
      ================================================================ */
   function updateHUD(distToBeacon) {
-    const progress = Math.max(
-      0,
-      Math.min(1, 1 - distToBeacon / state.initialBeaconDist)
-    );
-    beaconFill.style.width = (progress * 100).toFixed(1) + '%';
-    beaconDist.textContent = Math.round(distToBeacon) + ' м';
-
-    const panicPct = Math.round(state.panic * 100);
-    panicFill.style.width  = panicPct + '%';
-    panicValue.textContent = panicPct + '%';
-
-    const battPct = Math.round(state.battery * 100);
-    batteryFill.style.width  = battPct + '%';
-    batteryValue.textContent = battPct + '%';
-
-    document.body.style.setProperty('--panic-level', state.panic.toFixed(3));
-    document.body.classList.toggle('is-panic', state.panic > 0.55);
-
-    if (state.panic > 0.75) {
-      panicValue.style.color = '#e8453a';
-    } else if (state.panic > 0.4) {
-      panicValue.style.color = '#c96058';
-    } else {
-      panicValue.style.color = '';
+    if (beaconFill) {
+      const progress = Math.max(
+        0,
+        Math.min(1, 1 - distToBeacon / state.initialBeaconDist)
+      );
+      beaconFill.style.width = (progress * 100).toFixed(1) + '%';
+    }
+    if (beaconDist) {
+      beaconDist.textContent = Math.round(distToBeacon) + ' м';
     }
 
-    if (state.battery < 0.2) {
-      batteryValue.style.color = '#d1382d';
-    } else if (state.battery < 0.5) {
-      batteryValue.style.color = '#c98a3a';
-    } else {
-      batteryValue.style.color = '';
+    if (batteryFill) {
+      const battPct = Math.round(state.battery * 100);
+      batteryFill.style.width = battPct + '%';
+      if (batteryValue) {
+        batteryValue.textContent = battPct + '%';
+        if (state.battery < 0.2) {
+          batteryValue.style.color = '#d1382d';
+        } else if (state.battery < 0.5) {
+          batteryValue.style.color = '#c98a3a';
+        } else {
+          batteryValue.style.color = '';
+        }
+      }
     }
   }
 
-  function updateHints(nearGiant) {
-    if (!state.hintShown.flashlight && !state.flashlightOn) {
-      btnFlashlight.classList.add('is-hint');
-    } else {
-      btnFlashlight.classList.remove('is-hint');
+  function updateHints() {
+    if (btnFlashlight) {
+      if (!state.hintShown.flashlight && !state.flashlightOn) {
+        btnFlashlight.classList.add('is-hint');
+      } else {
+        btnFlashlight.classList.remove('is-hint');
+      }
     }
 
-    if (state.playerMoved < 5 && !state.hintShown.forward) {
-      btnForward.classList.add('is-hint');
-    } else {
-      btnForward.classList.remove('is-hint');
-      if (state.playerMoved >= 5) state.hintShown.forward = true;
-    }
-
-    if (nearGiant && !state.hidden && !state.hintShown.hide) {
-      btnHide.classList.add('is-hint');
-    } else {
-      btnHide.classList.remove('is-hint');
+    if (btnForward) {
+      if (state.playerMoved < 5 && !state.hintShown.forward) {
+        btnForward.classList.add('is-hint');
+      } else {
+        btnForward.classList.remove('is-hint');
+        if (state.playerMoved >= 5) state.hintShown.forward = true;
+      }
     }
   }
 
   /* ================================================================
-     ОСНОВНОЕ ОБНОВЛЕНИЕ
+     ОСНОВНОЕ ОБНОВЛЕНИЕ (без паники)
      ================================================================ */
   function update(dt) {
-    const speed = state.hidden ? state.crouchSpeed : state.walkingSpeed;
+    const speed = state.walkingSpeed;
     const moveDir = (state.movingForward ? 1 : 0) - (state.movingBack ? 1 : 0);
 
     if (moveDir !== 0) {
@@ -1469,7 +1741,7 @@
     }
 
     const tY = terrainHeight(state.playerX, state.playerZ);
-    state.targetCameraY = tY + (state.hidden ? 0.75 : 1.7);
+    state.targetCameraY = tY + 1.7;
     state.cameraY += (state.targetCameraY - state.cameraY) * Math.min(1, dt * 8);
 
     const bobOffset = Math.sin(state.bobPhase) * 0.06 * state.bobAmount;
@@ -1483,72 +1755,14 @@
     const euler = new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler);
 
-    let nearRock = false;
-    for (let i = 0; i < rockPositions.length; i++) {
-      const rp = rockPositions[i];
-      const dx = rp.x - state.playerX;
-      const dz = rp.z - state.playerZ;
-      if (Math.hypot(dx, dz) < rp.radius + 2.8) {
-        nearRock = true;
-        break;
-      }
-    }
-    const effectivelyHidden = state.hidden && nearRock;
-
-    let nearGiant = false;
-    let closestGiantDist = Infinity;
-    for (let i = 0; i < megastructures.length; i++) {
-      const m = megastructures[i];
-      const dx = m.position.x - state.playerX;
-      const dz = m.position.z - state.playerZ;
-      const d = Math.hypot(dx, dz);
-      if (d < closestGiantDist) closestGiantDist = d;
-      if (d < 65) nearGiant = true;
-    }
-
-    let lookingAtGiant = false;
-    if (state.pitch > 0.15) {
-      const camDir = new THREE.Vector3(0, 0, -1);
-      camDir.applyQuaternion(camera.quaternion);
-
-      for (let i = 0; i < megastructures.length; i++) {
-        const m = megastructures[i];
-        const toGiant = new THREE.Vector3().subVectors(m.position, camera.position);
-        const dist = toGiant.length();
-        if (dist > 700) continue;
-        toGiant.normalize();
-        const dot = camDir.dot(toGiant);
-        if (dot > 0.82) {
-          lookingAtGiant = true;
-          break;
-        }
-      }
-    }
-
-    let panicDelta = 0;
-
-    if (lookingAtGiant) {
-      panicDelta += 0.42;
-    }
-    if (nearGiant && !effectivelyHidden) {
-      panicDelta += 0.55 * (1 - Math.min(1, closestGiantDist / 65));
-    }
-    if (effectivelyHidden) {
-      panicDelta -= 0.55;
-    } else if (!lookingAtGiant && !nearGiant) {
-      panicDelta -= 0.12;
-    }
-    if (state.flashlightOn && !effectivelyHidden) {
-      panicDelta += 0.06;
-    }
-
-    state.panic = Math.max(0, Math.min(1, state.panic + panicDelta * dt));
-
+    /* Батарея */
     if (state.flashlightOn) {
       state.battery = Math.max(0, state.battery - dt * 0.028);
       if (state.battery <= 0) {
         state.flashlightOn = false;
-        btnFlashlight.classList.remove('is-on', 'active');
+        if (btnFlashlight) {
+          btnFlashlight.classList.remove('is-on', 'active');
+        }
         playClick();
       }
     } else {
@@ -1568,22 +1782,7 @@
       .copy(camera.position)
       .addScaledVector(flashDir, 20);
 
-    const targetFov = 75 + state.panic * 15;
-    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 3);
-    camera.updateProjectionMatrix();
-
-    if (state.panic > 0.15) {
-      state.heartbeatTimer -= dt;
-      if (state.heartbeatTimer <= 0) {
-        const rate = 0.4 + (1 - state.panic) * 0.5;
-        state.heartbeatTimer = rate;
-        playHeartbeat(state.panic);
-        if (state.panic > 0.65 && navigator.vibrate) {
-          navigator.vibrate(30);
-        }
-      }
-    }
-
+    /* Победа при достижении маяка */
     const distToBeacon = Math.hypot(
       beaconPos.x - state.playerX,
       beaconPos.z - state.playerZ
@@ -1593,19 +1792,15 @@
       return;
     }
 
-    if (state.panic >= 1) {
-      endGame(false);
-      return;
-    }
-
     updateHUD(distToBeacon);
-    updateHints(nearGiant);
+    updateHints();
   }
 
   /* ================================================================
      АНИМАЦИЯ МИРА
      ================================================================ */
   function animateWorld(dt) {
+    /* --- Гиганты --- */
     for (let i = 0; i < animatables.length; i++) {
       const a = animatables[i];
       const t = state.gameTime + a.phase;
@@ -1632,6 +1827,32 @@
       }
     }
 
+    /* --- Левиафаны --- */
+    for (let i = 0; i < leviathans.length; i++) {
+      const lev = leviathans[i];
+      lev.group.position.x += lev.driftSpeed * dt;
+
+      /* Оборачиваем по кругу */
+      if (lev.group.position.x > 900) {
+        lev.group.position.x = -900;
+        lev.group.position.z = -200 - Math.random() * 350;
+        lev.group.position.y = 160 + Math.random() * 80;
+      }
+
+      /* Плавное покачивание */
+      lev.group.rotation.z = Math.sin(state.gameTime * 0.35 + lev.phase) * 0.08;
+      lev.group.rotation.y = Math.sin(state.gameTime * 0.22 + lev.phase) * 0.06;
+      lev.group.position.y = lev.baseY +
+        Math.sin(state.gameTime * 0.3 + lev.phase) * 6;
+
+      /* Пульсация светящихся точек */
+      for (let j = 0; j < lev.dots.length; j++) {
+        const dot = lev.dots[j];
+        dot.material.opacity = 0.55 + Math.sin(state.gameTime * 2.2 + j + lev.phase) * 0.4;
+      }
+    }
+
+    /* --- Частицы --- */
     const pArr = particleGeo.attributes.position.array;
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const v = particleVelocities[i];
@@ -1653,11 +1874,13 @@
     }
     particleGeo.attributes.position.needsUpdate = true;
 
+    /* --- Маяк --- */
     const beamPulse = 0.85 + Math.sin(state.gameTime * 0.6) * 0.15;
     beamMat.opacity = 0.32 * beamPulse;
     const s = 1 + Math.sin(state.gameTime * 1.2) * 0.08;
     glow.scale.set(s, s, s);
 
+    /* --- Молнии --- */
     lightningTimer -= dt;
     if (lightningTimer <= 0 && lightningActive <= 0) {
       lightningActive    = 0.15 + Math.random() * 0.2;
@@ -1706,7 +1929,11 @@
 
     animateWorld(dt);
 
-    renderer.render(scene, camera);
+    if (useComposer && composer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
   }
 
   /* ================================================================
@@ -1716,6 +1943,12 @@
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    if (composer) {
+      composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    if (bloomPassRef && bloomPassRef.setSize) {
+      bloomPassRef.setSize(window.innerWidth, window.innerHeight);
+    }
   }
 
   window.addEventListener('resize', onResize);

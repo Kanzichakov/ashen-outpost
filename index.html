@@ -39,23 +39,6 @@
     </div>
   </div>
 
-  <!-- Шкала паники -->
-  <div class="hud-row">
-    <div class="hud-icon" aria-hidden="true">
-      <!-- Иконка сердца -->
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>
-      </svg>
-    </div>
-    <div class="hud-bar-wrap">
-      <div class="hud-label">ПАНИКА</div>
-      <div class="hud-bar">
-        <div id="panic-fill" class="hud-bar-fill panic"></div>
-      </div>
-      <div id="panic-value" class="hud-value">0%</div>
-    </div>
-  </div>
-
   <!-- Заряд фонаря -->
   <div class="hud-row">
     <div class="hud-icon" aria-hidden="true">
@@ -103,9 +86,6 @@
 
   <!-- Правая нижняя — действие -->
   <div class="action-zone">
-    <button id="btn-hide" class="action-btn hide" aria-label="Скрыться">
-      <span class="action-label">СКРЫТЬСЯ</span>
-    </button>
     <button id="btn-flashlight" class="action-btn flashlight active" aria-label="Фонарь">
       <span class="action-label">ФОНАРЬ</span>
     </button>
@@ -118,7 +98,7 @@
   <div class="overlay-content">
     <h1 class="title">МЕГАЛОФОБИЯ</h1>
     <p class="subtitle">ОНИ НАБЛЮДАЮТ</p>
-    <p class="hint">Дойди до маяка. Не смотри вверх слишком долго.</p>
+    <p class="hint">Исследуй мир и доберись до маяка.</p>
     <button id="btn-play" class="cta-btn">ИГРАТЬ</button>
   </div>
 </div>
@@ -133,8 +113,18 @@
   </div>
 </div>
 
-<!-- ============ THREE.JS + GAME ============ -->
+<!-- ============ THREE.JS + POSTPROCESSING + GAME ============ -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<!-- Пост-обработка (порядок важен: шейдеры → пассы → композер → bloom) -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/Pass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+
 <script src="game.js"></script>
 
 </body>
