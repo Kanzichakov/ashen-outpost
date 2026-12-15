@@ -280,9 +280,6 @@ const Game = {
     return colors[factionId] || '#d4a030';
   },
 
-  /* ============================================================
-     ЗВУКИ (Web Audio API)
-     ============================================================ */
   ensureAudio: function(){
     try{
       if(!this.audioCtx){
@@ -332,9 +329,6 @@ const Game = {
     this.render();
   },
 
-  /* ============================================================
-     СОХРАНЕНИЕ
-     ============================================================ */
   saveGame: function(){
     if(!this.state) return;
     try{ localStorage.setItem(SAVE_KEY, JSON.stringify(this.state)); }catch(e){}
@@ -468,9 +462,6 @@ const Game = {
     el.style.animation = 'newsFade .4s ease-out';
   },
 
-  /* ============================================================
-     РЕСУРСНЫЕ СНИМКИ + ВСПЫШКИ + ВСПЛЫВАЮЩИЕ ЦИФРЫ
-     ============================================================ */
   snapshotResources: function(){
     const s = this.state;
     if(!s) return null;
@@ -528,9 +519,6 @@ const Game = {
     else if(net < 0) this.soundError();
   },
 
-  /* ============================================================
-     ПРОГРЕССИВНОЕ РАСКРЫТИЕ ВКЛАДОК
-     ============================================================ */
   isTabUnlocked: function(tabId){
     const s = this.state;
     if(!s) return false;
@@ -571,9 +559,6 @@ const Game = {
     }
   },
 
-  /* ============================================================
-     ОНБОРДИНГ
-     ============================================================ */
   shouldShowOnboarding: function(){
     const s = this.state;
     if(!s) return false;
@@ -611,9 +596,6 @@ const Game = {
     this.render();
   },
 
-  /* ============================================================
-     ЛОГИКА ИГРЫ
-     ============================================================ */
   newGame: function(sideId){
     const config = SIDES[sideId];
     if(!config) return;
@@ -1675,9 +1657,6 @@ const Game = {
     setTimeout(function(){ el.remove(); }, 2600);
   },
 
-  /* ============================================================
-     РЕНДЕР
-     ============================================================ */
   render: function(){
     this._renderInner();
     if(this._pendingFlashes && this._pendingFlashes.length){
@@ -2383,8 +2362,10 @@ const Game = {
 
 window.Game = Game;
 
-window.addEventListener('DOMContentLoaded', function(){
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', function(){ Game.start(); });
+} else {
   Game.start();
-});
+}
 
 })();
