@@ -243,6 +243,13 @@ const RARITY_INFO = {
   legendary: { name: 'Легендарный', color: '#f0c860', bg: 'rgba(240,200,96,.18)' }
 };
 
+const RESOURCE_LABELS = {
+  gold: 'золота',
+  influence: 'влияния',
+  support: 'народа',
+  blackGold: 'казны'
+};
+
 function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
 function randInt(a, b){ return Math.floor(Math.random() * (b - a + 1)) + a; }
 function pickRandom(arr){ return arr[Math.floor(Math.random() * arr.length)]; }
@@ -254,6 +261,8 @@ const Game = {
   newsTimer: null,
   revengeTimers: {},
   currentNewsIndex: 0,
+  audioCtx: null,
+  _pendingFlashes: null,
 
   getFactionIcon: function(factionId){
     const icons = {
@@ -271,6 +280,61 @@ const Game = {
     return colors[factionId] || '#d4a030';
   },
 
+  /* ============================================================
+     ЗВУКИ (Web Audio API)
+     ============================================================ */
+  ensureAudio: function(){
+    try{
+      if(!this.audioCtx){
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if(Ctx) this.audioCtx = new Ctx();
+      }
+      if(this.audioCtx && this.audioCtx.state === 'suspended'){
+        this.audioCtx.resume();
+      }
+    }catch(e){}
+  },
+
+  playTones: function(tones, type, duration, vol){
+    if(!this.state || !this.state.soundEnabled) return;
+    this.ensureAudio();
+    if(!this.audioCtx) return;
+    try{
+      const now = this.audioCtx.currentTime;
+      tones.forEach(function(freq, i){
+        const osc = Game.audioCtx.createOscillator();
+        const gain = Game.audioCtx.createGain();
+        osc.type = type || 'sine';
+        const startTime = now + i * 0.04;
+        osc.frequency.setValueAtTime(freq, startTime);
+        gain.gain.setValueAtTime(vol || 0.06, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + (duration || 0.1));
+        osc.connect(gain);
+        gain.connect(Game.audioCtx.destination);
+        osc.start(startTime);
+        osc.stop(startTime + (duration || 0.1));
+      });
+    }catch(e){}
+  },
+
+  soundClick: function(){ this.playTones([700], 'sine', 0.05, 0.04); },
+  soundCoins: function(){ this.playTones([880, 1100, 1320], 'triangle', 0.08, 0.07); },
+  soundSuccess: function(){ this.playTones([523, 659, 784], 'triangle', 0.15, 0.08); },
+  soundError: function(){ this.playTones([300, 200], 'sawtooth', 0.15, 0.06); },
+  soundUnlock: function(){ this.playTones([880, 1320], 'sine', 0.1, 0.07); },
+
+  toggleSound: function(){
+    if(!this.state) return;
+    this.state.soundEnabled = !this.state.soundEnabled;
+    if(this.state.soundEnabled) this.soundClick();
+    this.toast(this.state.soundEnabled ? 'Звук включён' : 'Звук выключен');
+    this.saveGame();
+    this.render();
+  },
+
+  /* ============================================================
+     СОХРАНЕНИЕ
+     ============================================================ */
   saveGame: function(){
     if(!this.state) return;
     try{ localStorage.setItem(SAVE_KEY, JSON.stringify(this.state)); }catch(e){}
@@ -404,6 +468,152 @@ const Game = {
     el.style.animation = 'newsFade .4s ease-out';
   },
 
+  /* ============================================================
+     РЕСУРСНЫЕ СНИМКИ + ВСПЫШКИ + ВСПЛЫВАЮЩИЕ ЦИФРЫ
+     ============================================================ */
+  snapshotResources: function(){
+    const s = this.state;
+    if(!s) return null;
+    return { gold: s.gold, influence: s.influence, support: s.support, blackGold: s.blackGold };
+  },
+
+  diffResources: function(before){
+    if(!before || !this.state) return [];
+    const after = this.snapshotResources();
+    const changes = [];
+    ['gold', 'influence', 'support', 'blackGold'].forEach(function(k){
+      const diff = after[k] - before[k];
+      if(diff !== 0) changes.push({ key: k, value: diff });
+    });
+    return changes;
+  },
+
+  setPendingFlash: function(changes){
+    if(!changes || !changes.length) return;
+    this._pendingFlashes = changes;
+  },
+
+  applyFlashes: function(changes){
+    if(!changes || !changes.length) return;
+    const self = this;
+    changes.forEach(function(c){
+      if(!c.value) return;
+      const el = document.querySelector('.res-item[data-res="' + c.key + '"]');
+      if(el){
+        el.classList.add(c.value > 0 ? 'flash-pos' : 'flash-neg');
+        setTimeout(function(){
+          const el2 = document.querySelector('.res-item[data-res="' + c.key + '"]');
+          if(el2) el2.classList.remove('flash-pos', 'flash-neg');
+        }, 700);
+        const rect = el.getBoundingClientRect();
+        const num = document.createElement('div');
+        num.className = 'float-num ' + (c.value > 0 ? 'pos' : 'neg');
+        num.textContent = (c.value > 0 ? '+' : '') + c.value + ' ' + (RESOURCE_LABELS[c.key] || c.key);
+        num.style.left = (rect.left + rect.width / 2) + 'px';
+        num.style.top = rect.top + 'px';
+        document.body.appendChild(num);
+        setTimeout(function(){ num.remove(); }, 1500);
+      } else {
+        const num = document.createElement('div');
+        num.className = 'float-num ' + (c.value > 0 ? 'pos' : 'neg');
+        num.textContent = (c.value > 0 ? '+' : '') + c.value + ' ' + (RESOURCE_LABELS[c.key] || c.key);
+        num.style.left = '50%';
+        num.style.top = '90px';
+        document.body.appendChild(num);
+        setTimeout(function(){ num.remove(); }, 1500);
+      }
+    });
+    const net = changes.reduce(function(a, c){ return a + c.value; }, 0);
+    if(net > 0) this.soundCoins();
+    else if(net < 0) this.soundError();
+  },
+
+  /* ============================================================
+     ПРОГРЕССИВНОЕ РАСКРЫТИЕ ВКЛАДОК
+     ============================================================ */
+  isTabUnlocked: function(tabId){
+    const s = this.state;
+    if(!s) return false;
+    if(s.openAllTabs) return true;
+    if(tabId === 'council' || tabId === 'decrees') return true;
+    if(!s.tabsUnlocked) return true;
+    return !!s.tabsUnlocked[tabId];
+  },
+
+  anyDecreePassed: function(){
+    return this.state && this.state.decrees && this.state.decrees.some(function(d){ return d.passed; });
+  },
+
+  checkTabUnlocks: function(){
+    const s = this.state;
+    if(!s) return;
+    if(s.openAllTabs) return;
+    if(!s.tabsUnlocked) return;
+    const unlocks = [];
+    if(!s.tabsUnlocked.intrigues && (s.turn >= 2 || this.anyDecreePassed())){
+      s.tabsUnlocked.intrigues = true;
+      unlocks.push({ id: 'intrigues', label: 'Интриги' });
+    }
+    if(!s.tabsUnlocked.expeditions && s.turn >= 3){
+      s.tabsUnlocked.expeditions = true;
+      unlocks.push({ id: 'expeditions', label: 'Походы' });
+    }
+    if(!s.tabsUnlocked.events && (s.turn >= 2 || (s.log && s.log.length >= 2))){
+      s.tabsUnlocked.events = true;
+      unlocks.push({ id: 'events', label: 'События' });
+    }
+    if(unlocks.length){
+      s.newTabDot = s.newTabDot || {};
+      unlocks.forEach(function(u){ s.newTabDot[u.id] = true; });
+      const names = unlocks.map(function(u){ return u.label; }).join(', ');
+      this.toast('Новая вкладка: ' + names + '!');
+      this.soundUnlock();
+    }
+  },
+
+  /* ============================================================
+     ОНБОРДИНГ
+     ============================================================ */
+  shouldShowOnboarding: function(){
+    const s = this.state;
+    if(!s) return false;
+    if(!s.onboarding) return false;
+    if(s.onboarding.dismissed) return false;
+    if(s.turn > 3) return false;
+    return true;
+  },
+
+  getOnboardingStep: function(){
+    if(!this.shouldShowOnboarding()) return -1;
+    return this.state.onboarding.step;
+  },
+
+  advanceOnboarding: function(fromStep){
+    const s = this.state;
+    if(!s.onboarding || s.onboarding.dismissed) return;
+    if(s.onboarding.step <= fromStep){
+      s.onboarding.step = fromStep + 1;
+      if(s.onboarding.step > 2) s.onboarding.dismissed = true;
+      this.saveGame();
+    }
+  },
+
+  openAllTabs: function(){
+    const s = this.state;
+    s.openAllTabs = true;
+    s.tabsUnlocked = { council: true, decrees: true, intrigues: true, expeditions: true, events: true };
+    s.newTabDot = {};
+    s.nickEditorOpen = false;
+    s.onboarding = { step: 3, dismissed: true };
+    this.toast('Все вкладки открыты!');
+    this.soundSuccess();
+    this.saveGame();
+    this.render();
+  },
+
+  /* ============================================================
+     ЛОГИКА ИГРЫ
+     ============================================================ */
   newGame: function(sideId){
     const config = SIDES[sideId];
     if(!config) return;
@@ -426,7 +636,12 @@ const Game = {
       shieldUntil: 0,
       pendingDuel: null,
       relicCollection: {},
-      grudges: []
+      grudges: [],
+      tabsUnlocked: { council: true, decrees: true, intrigues: false, expeditions: false, events: false },
+      newTabDot: {},
+      openAllTabs: false,
+      onboarding: { step: 0, dismissed: false },
+      soundEnabled: true
     };
     this.log('Ты — ' + config.playerTitle + ' ' + config.name + '. Начинается борьба за власть.', 'good');
     this.saveGame();
@@ -442,6 +657,13 @@ const Game = {
     if(!this.state.relicCollection) this.state.relicCollection = {};
     if(!this.state.grudges) this.state.grudges = [];
     if(!this.state.shieldUntil) this.state.shieldUntil = 0;
+    if(!this.state.tabsUnlocked){
+      this.state.tabsUnlocked = { council: true, decrees: true, intrigues: true, expeditions: true, events: true };
+      this.state.openAllTabs = true;
+    }
+    if(!this.state.newTabDot) this.state.newTabDot = {};
+    if(!this.state.onboarding) this.state.onboarding = { step: 3, dismissed: true };
+    if(typeof this.state.soundEnabled === 'undefined') this.state.soundEnabled = true;
     this.ensureWorld();
     document.body.dataset.side = data.side;
     this.startWorldLoop();
@@ -462,6 +684,7 @@ const Game = {
     if(!this.state) return;
     this.state.log.unshift({ turn: this.state.turn, msg: msg, type: type || 'normal' });
     if(this.state.log.length > 40) this.state.log.pop();
+    this.checkTabUnlocks();
   },
 
   income: function(){
@@ -557,8 +780,21 @@ const Game = {
   },
 
   switchTab: function(tab){
-    this.state.currentTab = tab;
-    this.state.modalFaction = null;
+    if(!this.isTabUnlocked(tab)){
+      this.toast('Вкладка ещё не открыта');
+      this.soundError();
+      return;
+    }
+    const s = this.state;
+    s.currentTab = tab;
+    s.modalFaction = null;
+    if(s.newTabDot && s.newTabDot[tab]){
+      delete s.newTabDot[tab];
+    }
+    if(s.onboarding && !s.onboarding.dismissed && s.onboarding.step === 1 && tab === 'decrees'){
+      this.advanceOnboarding(1);
+    }
+    this.soundClick();
     this.saveGame();
     this.render();
   },
@@ -568,11 +804,16 @@ const Game = {
     if(s.gameOver) return;
     if(s.pendingVote || s.pendingResult || s.pendingEvent || s.pendingRaid) return;
     s.modalFaction = null;
+    const before = this.snapshotResources();
     s.turn++;
     s.gold += this.income();
     s.influence += 3;
     s.support = Math.max(0, s.support - 1);
     s.factions.forEach(function(f){ f.mood = Math.max(0, f.mood - 1); f.bribed = false; });
+    if(s.onboarding && !s.onboarding.dismissed && s.turn > 3){
+      s.onboarding.dismissed = true;
+    }
+    this.checkTabUnlocks();
     if(s.support < 15){
       s.gameOver = true; s.won = false;
       s.endReason = 'Народ сверг тебя. Поддержка упала ниже 15%.';
@@ -581,6 +822,8 @@ const Game = {
       this.render();
       return;
     }
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     if(s.turn % 8 === 0){ this.runElection(); return; }
     if(Math.random() < 0.3 || s.turn % 4 === 0){ this.triggerEvent(); return; }
     this.saveGame();
@@ -632,7 +875,10 @@ const Game = {
     if(!s.pendingEvent) return;
     const choice = s.pendingEvent.choices[choiceIdx];
     if(!choice) return;
+    const before = this.snapshotResources();
     this.applyEffect(choice.effect);
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Событие: «' + s.pendingEvent.title + '» → «' + choice.text + '».', 'normal');
     s.pendingEvent = null;
     this.saveGame();
@@ -653,6 +899,10 @@ const Game = {
     s.modalFaction = null;
     s.pendingVote = { decree: decree };
     s.factions.forEach(function(f){ f.bribed = false; });
+    if(s.onboarding && !s.onboarding.dismissed && s.onboarding.step === 2){
+      this.advanceOnboarding(2);
+    }
+    this.soundClick();
     this.saveGame();
     this.render();
   },
@@ -662,15 +912,18 @@ const Game = {
     const f = s.factions.find(function(x){ return x.id === factionId; });
     if(!f) return;
     if(f.bribed) return;
+    const before = this.snapshotResources();
     if(type === 'gold'){
-      if(s.gold < 30){ this.toast('Мало золота в казне'); return; }
+      if(s.gold < 30){ this.toast('Мало золота в казне'); this.soundError(); return; }
       s.gold -= 30; f.bribed = true;
       this.toast('«' + f.name + '» уговорены. Они проголосуют ЗА.');
     } else if(type === 'black'){
-      if(s.blackGold < 15){ this.toast('Мало чёрной казны'); return; }
+      if(s.blackGold < 15){ this.toast('Мало чёрной казны'); this.soundError(); return; }
       s.blackGold -= 15; f.bribed = true;
       this.toast('«' + f.name + '» куплены. Они проголосуют ЗА.');
     }
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.saveGame();
     this.render();
   },
@@ -686,6 +939,7 @@ const Game = {
     const s = this.state;
     if(!s.pendingVote) return;
     const decree = s.pendingVote.decree;
+    const before = this.snapshotResources();
     let yes = s.playerSeats, no = 0;
     const breakdown = [];
     s.factions.forEach(function(f){
@@ -717,6 +971,8 @@ const Game = {
       this.log('Указ «' + decree.name + '» отклонён. Голоса: ' + yes + ' ЗА / ' + no + ' ПРОТИВ.', 'bad');
     }
     s.factions.forEach(function(f){ f.bribed = false; });
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.saveGame();
     this.render();
   },
@@ -760,9 +1016,12 @@ const Game = {
 
   doSpeech: function(){
     const s = this.state;
-    if(s.influence < 2){ this.toast('Нужно 2 влияния'); return; }
+    if(s.influence < 2){ this.toast('Нужно 2 влияния'); this.soundError(); return; }
+    const before = this.snapshotResources();
     s.influence -= 2;
     s.support = clamp(s.support + 10, 0, 100);
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Ты произнёс речь. Народ +10.', 'good');
     this.toast('Речь произнесена: народ +10');
     this.saveGame();
@@ -771,8 +1030,11 @@ const Game = {
 
   doSecretDeal: function(){
     const s = this.state;
-    if(s.influence < 1){ this.toast('Нужно 1 влияние'); return; }
+    if(s.influence < 1){ this.toast('Нужно 1 влияние'); this.soundError(); return; }
+    const before = this.snapshotResources();
     s.influence -= 1; s.blackGold += 15;
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Тайная сделка пополнила чёрную казну на +15.', 'normal');
     this.toast('Чёрная казна +15');
     this.saveGame();
@@ -781,10 +1043,13 @@ const Game = {
 
   doRumors: function(factionId){
     const s = this.state;
-    if(s.influence < 2){ this.toast('Нужно 2 влияния'); return; }
+    if(s.influence < 2){ this.toast('Нужно 2 влияния'); this.soundError(); return; }
     const f = s.factions.find(function(x){ return x.id === factionId; });
     if(!f) return;
+    const before = this.snapshotResources();
     s.influence -= 2; f.mood = clamp(f.mood - 15, 0, 100);
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Слухи против «' + f.name + '»: их влияние ослабло.', 'normal');
     this.toast('Слухи против «' + f.name + '»: −15 к настроению');
     this.saveGame();
@@ -793,10 +1058,13 @@ const Game = {
 
   doPersuade: function(factionId){
     const s = this.state;
-    if(s.gold < 40){ this.toast('Нужно 40 золота'); return; }
+    if(s.gold < 40){ this.toast('Нужно 40 золота'); this.soundError(); return; }
     const f = s.factions.find(function(x){ return x.id === factionId; });
     if(!f) return;
+    const before = this.snapshotResources();
     s.gold -= 40; f.mood = clamp(f.mood + 20, 0, 100);
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Ты уговорил «' + f.name + '». Их настроение выросло.', 'good');
     this.toast('«' + f.name + '»: +20 к настроению');
     this.saveGame();
@@ -805,21 +1073,28 @@ const Game = {
 
   openFactionModal: function(factionId){
     this.state.modalFaction = factionId;
+    if(this.state.onboarding && !this.state.onboarding.dismissed && this.state.onboarding.step === 0){
+      this.advanceOnboarding(0);
+    }
+    this.soundClick();
     this.render();
   },
 
   closeFactionModal: function(){
     this.state.modalFaction = null;
+    this.soundClick();
     this.render();
   },
 
   openNickEditor: function(){
     this.state.nickEditorOpen = true;
+    this.soundClick();
     this.render();
   },
 
   closeNickEditor: function(){
     this.state.nickEditorOpen = false;
+    this.soundClick();
     this.render();
   },
 
@@ -936,11 +1211,14 @@ const Game = {
     const s = this.state;
     const f = s.factions.find(function(x){ return x.id === factionId; });
     if(!f) return;
+    const before = this.snapshotResources();
     let usedIcon;
     if(s.blackGold >= 15){ s.blackGold -= 15; usedIcon = 'чёрной казны'; }
     else if(s.gold >= 30){ s.gold -= 30; usedIcon = 'золота'; }
-    else { this.toast('Не хватает ресурсов'); return; }
+    else { this.toast('Не хватает ресурсов'); this.soundError(); return; }
     f.mood = clamp(f.mood + 25, 0, 100);
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Подкуп «' + f.name + '»: лояльность +25.', 'normal');
     this.toast('«' + f.name + '» +25 к лояльности (' + usedIcon + ')');
     this.saveGame();
@@ -949,9 +1227,12 @@ const Game = {
 
   praiseFaction: function(){
     const s = this.state;
-    if(s.influence < 1){ this.toast('Нужно 1 влияние'); return; }
+    if(s.influence < 1){ this.toast('Нужно 1 влияние'); this.soundError(); return; }
+    const before = this.snapshotResources();
     s.influence -= 1;
     s.support = clamp(s.support + 3, 0, 100);
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Ты похвалил своих сторонников. Народ +3.', 'good');
     this.toast('Народ +3');
     this.saveGame();
@@ -960,7 +1241,8 @@ const Game = {
 
   blackmailFaction: function(factionId){
     const s = this.state;
-    if(s.influence < 2){ this.toast('Нужно 2 влияния'); return; }
+    if(s.influence < 2){ this.toast('Нужно 2 влияния'); this.soundError(); return; }
+    const before = this.snapshotResources();
     if(factionId === 'player'){
       s.influence -= 2;
       s.support = clamp(s.support + 3, 0, 100);
@@ -970,10 +1252,13 @@ const Game = {
         other.mood = clamp(other.mood - 5, 0, 100);
         sideEffect = ' «' + other.name + '» −5';
       }
+      const changes = this.diffResources(before);
+      if(changes.length) this.setPendingFlash(changes);
       this.log('Ты призвал сторонников к порядку. Народ +3.' + sideEffect, 'normal');
       this.toast('Народ +3' + sideEffect);
       this.saveGame();
-      this.render(); return;
+      this.render();
+      return;
     }
     const f = s.factions.find(function(x){ return x.id === factionId; });
     if(!f) return;
@@ -992,6 +1277,8 @@ const Game = {
         sideEffect = ' «' + other.name + '» −5 (недовольны)';
       }
     }
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Ты надавил на «' + f.name + '». Лояльность +30.' + sideEffect, 'normal');
     this.toast('«' + f.name + '» +30' + sideEffect);
     this.saveGame();
@@ -1014,7 +1301,8 @@ const Game = {
     if(demand.reqType === 'gold' && s.gold < demand.reqValue) canFulfill = false;
     if(demand.reqType === 'blackGold' && s.blackGold < demand.reqValue) canFulfill = false;
     if(demand.reqType === 'influence' && s.influence < demand.reqValue) canFulfill = false;
-    if(!canFulfill){ this.toast('Не хватает ресурсов'); return; }
+    if(!canFulfill){ this.toast('Не хватает ресурсов'); this.soundError(); return; }
+    const before = this.snapshotResources();
     if(demand.reqType === 'gold') s.gold -= demand.reqValue;
     else if(demand.reqType === 'blackGold') s.blackGold -= demand.reqValue;
     else if(demand.reqType === 'influence') s.influence -= demand.reqValue;
@@ -1022,6 +1310,8 @@ const Game = {
     if(demand.supportBoost) s.support = clamp(s.support + demand.supportBoost, 0, 100);
     const newDemands = demandsPool.filter(function(d){ return d.text !== demand.text; });
     ref.currentDemand = pickRandom(newDemands.length > 0 ? newDemands : demandsPool);
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     let msg = 'Ты выполнил требование «' + factionName + '».';
     if(factionId !== 'player' && demand.loyalty) msg += ' Лояльность +' + demand.loyalty + '.';
     if(demand.supportBoost) msg += ' Народ +' + demand.supportBoost + '.';
@@ -1096,9 +1386,12 @@ const Game = {
   upgradeBarracks: function(){
     const s = this.state;
     const cost = 40 + s.expedition.barracks * 30;
-    if(s.gold < cost){ this.toast('Нужно ' + cost + ' золота'); return; }
+    if(s.gold < cost){ this.toast('Нужно ' + cost + ' золота'); this.soundError(); return; }
+    const before = this.snapshotResources();
     s.gold -= cost;
     s.expedition.barracks++;
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Казарма улучшена до уровня ' + s.expedition.barracks + '.', 'good');
     this.toast('Казарма +1 (сила отряда растёт)');
     this.saveGame();
@@ -1108,9 +1401,12 @@ const Game = {
   upgradeCaravan: function(){
     const s = this.state;
     const cost = 40 + s.expedition.caravan * 30;
-    if(s.gold < cost){ this.toast('Нужно ' + cost + ' золота'); return; }
+    if(s.gold < cost){ this.toast('Нужно ' + cost + ' золота'); this.soundError(); return; }
+    const before = this.snapshotResources();
     s.gold -= cost;
     s.expedition.caravan++;
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Торговый обоз улучшен до уровня ' + s.expedition.caravan + '.', 'good');
     this.toast('Обоз +1 (добыча золота растёт)');
     this.saveGame();
@@ -1120,9 +1416,10 @@ const Game = {
   upgradeForge: function(){
     const s = this.state;
     const exp = s.expedition;
-    if(exp.forge >= 20){ this.toast('Кузница уже максимального уровня'); return; }
+    if(exp.forge >= 20){ this.toast('Кузница уже максимального уровня'); this.soundError(); return; }
     const cost = 30 + exp.forge * 20;
-    if(s.gold < cost){ this.toast('Нужно ' + cost + ' золота'); return; }
+    if(s.gold < cost){ this.toast('Нужно ' + cost + ' золота'); this.soundError(); return; }
+    const before = this.snapshotResources();
     s.gold -= cost;
     const chance = Math.max(0.3, 1 - exp.forge * 0.03);
     const success = Math.random() < chance;
@@ -1140,6 +1437,8 @@ const Game = {
         this.toast('Заточка провалилась');
       }
     }
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.saveGame();
     this.render();
   },
@@ -1147,7 +1446,8 @@ const Game = {
   sendRaid: function(){
     const s = this.state;
     if(s.pendingRaid) return;
-    if(s.influence < 1 && s.gold < 20){ this.toast('Нужно 1 влияние или 20 золота'); return; }
+    if(s.influence < 1 && s.gold < 20){ this.toast('Нужно 1 влияние или 20 золота'); this.soundError(); return; }
+    const before = this.snapshotResources();
     if(s.influence >= 1){ s.influence -= 1; }
     else { s.gold -= 20; }
     const stage = this.getExpeditionStage();
@@ -1168,6 +1468,8 @@ const Game = {
       s.blackGold += blackGoldGained;
     }
     s.pendingRaid = { stage: stage, myPower: myPower, enemyPower: enemyPower, winChance: winChance, won: won, goldGained: goldGained, blackGoldGained: blackGoldGained, relicsGained: relicsGained };
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log(won ? 'Поход в «' + stage.name + '» успешен! Золото +' + goldGained + '.' : 'Поход в «' + stage.name + '» провален.', won ? 'good' : 'bad');
     this.saveGame();
     this.render();
@@ -1181,11 +1483,13 @@ const Game = {
 
   openWorldLeaderboard: function(){
     this.state.worldLeaderboardOpen = true;
+    this.soundClick();
     this.render();
   },
 
   closeWorldLeaderboard: function(){
     this.state.worldLeaderboardOpen = false;
+    this.soundClick();
     this.render();
   },
 
@@ -1201,14 +1505,17 @@ const Game = {
   buyShield: function(paymentType){
     const s = this.state;
     if(this.isShieldActive()){ this.toast('Щит мира уже активен'); return; }
+    const before = this.snapshotResources();
     if(paymentType === 'gold'){
-      if(s.gold < 40){ this.toast('Нужно 40 золота'); return; }
+      if(s.gold < 40){ this.toast('Нужно 40 золота'); this.soundError(); return; }
       s.gold -= 40;
     } else {
-      if(s.blackGold < 15){ this.toast('Нужно 15 чёрной казны'); return; }
+      if(s.blackGold < 15){ this.toast('Нужно 15 чёрной казны'); this.soundError(); return; }
       s.blackGold -= 15;
     }
     s.shieldUntil = Date.now() + 5 * 60 * 1000;
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log('Щит мира активирован на 5 минут.', 'good');
     this.toast('Щит мира активен 5 минут');
     this.saveGame();
@@ -1255,9 +1562,10 @@ const Game = {
   challengeBot: function(botId){
     const s = this.state;
     if(s.pendingDuel){ this.toast('Дуэль уже идёт'); return; }
-    if(s.influence < 1){ this.toast('Нужно 1 влияние'); return; }
+    if(s.influence < 1){ this.toast('Нужно 1 влияние'); this.soundError(); return; }
     const bot = this.world.bots.find(function(b){ return b.id === botId; });
-    if(!bot){ this.toast('Бот не найден'); return; }
+    if(!bot){ this.toast('Бот не найден'); this.soundError(); return; }
+    const before = this.snapshotResources();
     s.influence -= 1;
     const myPower = this.getExpeditionPower();
     const botPower = bot.power;
@@ -1293,6 +1601,8 @@ const Game = {
       goldLost: goldLost,
       relicGained: relicGained
     };
+    const changes = this.diffResources(before);
+    if(changes.length) this.setPendingFlash(changes);
     this.log(won ? 'Ты победил ' + bot.name + ' в дуэли! Золото +' + goldGained + '.' : bot.name + ' отразил твой вызов. Золото −' + goldLost + '.', won ? 'good' : 'bad');
     this.saveGame();
     this.render();
@@ -1340,7 +1650,7 @@ const Game = {
 
   openRelicAltar: function(relicId){
     const s = this.state;
-    if(s.expedition.relics < 1){ this.toast('Нужна 1 реликвия'); return; }
+    if(s.expedition.relics < 1){ this.toast('Нужна 1 реликвия'); this.soundError(); return; }
     const chosen = RELICS.find(function(r){ return r.id === relicId; });
     if(!chosen){ this.toast('Артефакт не найден'); return; }
     s.relicCollection = s.relicCollection || {};
@@ -1352,6 +1662,7 @@ const Game = {
     s.relicCollection[chosen.id] = 1;
     this.log('Ты получил артефакт: ' + chosen.name + '!', 'good');
     this.toast('Получен артефакт: ' + chosen.name + '!');
+    this.soundSuccess();
     this.saveGame();
     this.render();
   },
@@ -1364,7 +1675,19 @@ const Game = {
     setTimeout(function(){ el.remove(); }, 2600);
   },
 
+  /* ============================================================
+     РЕНДЕР
+     ============================================================ */
   render: function(){
+    this._renderInner();
+    if(this._pendingFlashes && this._pendingFlashes.length){
+      const changes = this._pendingFlashes;
+      this._pendingFlashes = null;
+      setTimeout(() => this.applyFlashes(changes), 40);
+    }
+  },
+
+  _renderInner: function(){
     const oldModal = document.getElementById('faction-modal');
     if(oldModal) oldModal.remove();
     const oldEra = document.getElementById('era-popup');
@@ -1427,6 +1750,7 @@ const Game = {
 
   renderNickEditor: function(app){
     const s = this.state;
+    const allOpen = s.openAllTabs || (s.tabsUnlocked && s.tabsUnlocked.intrigues && s.tabsUnlocked.expeditions && s.tabsUnlocked.events);
     app.innerHTML =
       '<div class="screen animate-in">' +
         '<div class="content">' +
@@ -1435,6 +1759,7 @@ const Game = {
           '<input id="nickInput" class="input-field" type="text" maxlength="20" value="' + (s.playerNick || 'Правитель') + '" autocomplete="off">' +
           '<button class="cta" onclick="Game.saveNick()"><i class="fa-solid fa-check"></i> Сохранить</button>' +
           '<button class="cta secondary" onclick="Game.closeNickEditor()" style="margin-top:6px">Отмена</button>' +
+          (!allOpen ? '<button class="cta secondary" onclick="Game.openAllTabs()" style="margin-top:12px"><i class="fa-solid fa-unlock"></i> Открыть все вкладки</button>' : '') +
         '</div>' +
       '</div>';
   },
@@ -1549,7 +1874,12 @@ const Game = {
       '<div class="ch-right">' +
         '<span class="ch-relics" title="Реликвии"><i class="fa-solid fa-gem"></i><b>' + s.expedition.relics + '</b></span>' +
         (shieldActive ? '<div class="ch-shield" title="Щит мира"><i class="fa-solid fa-shield-halved"></i></div>' : '') +
-        '<button class="icon-btn' + (hasGrudges ? ' has-alert' : '') + '" onclick="Game.openWorldLeaderboard()" title="Рейтинг"><i class="fa-solid fa-trophy"></i></button>' +
+        '<button class="icon-btn" onclick="Game.toggleSound()" title="Звук ' + (s.soundEnabled ? 'вкл' : 'выкл') + '">' +
+          '<i class="fa-solid ' + (s.soundEnabled ? 'fa-volume-high' : 'fa-volume-xmark') + '"></i>' +
+        '</button>' +
+        '<button class="icon-btn' + (hasGrudges ? ' has-alert' : '') + '" onclick="Game.openWorldLeaderboard()" title="Рейтинг">' +
+          '<i class="fa-solid fa-trophy"></i>' +
+        '</button>' +
       '</div>' +
     '</div>';
   },
@@ -1613,11 +1943,17 @@ const Game = {
       { id: 'events', icon: 'fa-book-open', label: 'События' },
       { id: 'expeditions', icon: 'fa-compass', label: 'Походы' }
     ];
+    const onboardingStep = this.getOnboardingStep();
     let html = '<div class="tab-bar">';
     tabs.forEach(function(t){
+      const unlocked = Game.isTabUnlocked(t.id);
       const active = s.currentTab === t.id ? ' active' : '';
-      html += '<button class="tab-btn' + active + '" onclick="Game.switchTab(\'' + t.id + '\')">' +
-        '<i class="fa-solid ' + t.icon + ' icon"></i>' +
+      const locked = !unlocked ? ' locked' : '';
+      const hasDot = (s.newTabDot && s.newTabDot[t.id] && unlocked) ? ' has-dot' : '';
+      const pulse = (onboardingStep === 1 && t.id === 'decrees') ? ' onboarding-pulse' : '';
+      const iconClass = unlocked ? t.icon : 'fa-lock';
+      html += '<button class="tab-btn' + active + locked + hasDot + pulse + '" onclick="Game.switchTab(\'' + t.id + '\')">' +
+        '<i class="fa-solid ' + iconClass + ' icon"></i>' +
         '<span>' + t.label + '</span>' +
       '</button>';
     });
@@ -1628,8 +1964,10 @@ const Game = {
   renderCouncil: function(){
     const s = this.state;
     const config = SIDES[s.side];
+    const onboardingStep = this.getOnboardingStep();
     let html = '<div class="section-title">' + config.fullName + '</div>';
-    html += '<div class="faction-card" onclick="Game.openFactionModal(\'player\')" style="border-left-color:#f0c860">' +
+    const playerPulse = onboardingStep === 0 ? ' onboarding-pulse' : '';
+    html += '<div class="faction-card' + playerPulse + '" onclick="Game.openFactionModal(\'player\')" style="border-left-color:#f0c860">' +
       '<div class="f-top">' +
         '<div class="f-name">' +
           '<div class="f-medallion" style="border-color:#f0c860; box-shadow:0 0 10px #f0c86055, inset 0 0 6px #f0c86033">' +
@@ -1666,22 +2004,23 @@ const Game = {
         '</div>' +
       '</div>';
     });
-    html += '<div class="hint-box">Нажми на фракцию, чтобы открыть подробности и взаимодействия. Настроение выше 50 — они склонны голосовать ЗА твои указы.</div>';
     return html;
   },
 
   renderDecrees: function(){
     const s = this.state;
+    const onboardingStep = this.getOnboardingStep();
     let html = '<div class="section-title">Указы для голосования</div>';
     const available = s.decrees.filter(function(d){ return !d.passed; });
     const passed = s.decrees.filter(function(d){ return d.passed; });
     if(available.length === 0 && passed.length === 0){
       return '<div class="empty-state"><span class="es-icon"><i class="fa-solid fa-scroll"></i></span>Нет доступных указов</div>';
     }
-    available.forEach(function(d){
+    available.forEach(function(d, idx){
       const pred = Game.predictVotes(d);
       const solePower = d.isSolePower ? ' sole-power' : '';
-      html += '<div class="decree-card' + solePower + '">' +
+      const pulse = (onboardingStep === 2 && idx === 0) ? ' onboarding-pulse' : '';
+      html += '<div class="decree-card' + solePower + pulse + '">' +
         '<h3>' + d.name + '</h3>' +
         '<div class="decree-desc">' + d.desc + '</div>' +
         '<div class="decree-pred">Прогноз голосов: <b>ЗА ' + pred.yes + '</b> / <b class="no">ПРОТИВ ' + pred.no + '</b></div>' +
@@ -1780,7 +2119,6 @@ const Game = {
       '</div>' +
       '<button class="ur-btn" onclick="Game.upgradeCaravan()" ' + (s.gold < caravanCost ? 'disabled' : '') + '>' + caravanCost + ' <i class="fa-solid fa-coins"></i></button>' +
     '</div>';
-    html += '<div class="hint-box">Поход стоит 1 <i class="fa-solid fa-crown"></i> Влияния или 20 <i class="fa-solid fa-coins"></i> золота. Победа приносит золото в Казну, Чёрную казну и редкие реликвии, а также открывает следующий этап.</div>';
     html += '<div class="cta-area" style="margin-top:12px"><button class="cta" onclick="Game.sendRaid()" ' + ((s.influence < 1 && s.gold < 20) ? 'disabled' : '') + '><i class="fa-solid fa-flag"></i> Отправить отряд в рейд</button></div>';
     html += this.renderRelicAltar();
     return html;
@@ -1793,8 +2131,6 @@ const Game = {
 
     let html = '<div class="section-title" style="margin-top:14px">Алтарь Реликвий</div>';
     html += '<div class="relic-count"><i class="fa-solid fa-gem"></i> Реликвий в запасе: ' + relics + '</div>';
-
-    html += '<div class="hint-box" style="margin-bottom:10px">Потрать 1 реликвию, чтобы получить древний артефакт. Каждый артефакт даёт постоянный бонус.</div>';
 
     RELICS.forEach(function(relic){
       const owned = coll[relic.id] || 0;
