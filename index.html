@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#000000">
-<title>MEGALOPHOBIA</title>
+<title>ЦИТАДЕЛЬ</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -21,52 +21,6 @@
     <circle cx="12" cy="12" r="3"/>
   </svg>
 </button>
-
-<!-- ============ ВЕРХНИЙ HUD ============ -->
-<div id="hud" class="hud">
-
-  <!-- Прогресс дистанции до маяка -->
-  <div class="hud-row">
-    <div class="hud-icon" aria-hidden="true">
-      <!-- Иконка маяка -->
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M9 21h6"/>
-        <path d="M10 21l-1-11h6l-1 11"/>
-        <path d="M9 10h6"/>
-        <path d="M8 10l1-4h6l1 4"/>
-        <path d="M12 3v3"/>
-        <path d="M12 3l3 1.5L12 6"/>
-      </svg>
-    </div>
-    <div class="hud-bar-wrap">
-      <div class="hud-label">МАЯК</div>
-      <div class="hud-bar">
-        <div id="beacon-fill" class="hud-bar-fill beacon"></div>
-      </div>
-      <div id="beacon-dist" class="hud-value">0 м</div>
-    </div>
-  </div>
-
-  <!-- Заряд фонаря -->
-  <div class="hud-row">
-    <div class="hud-icon" aria-hidden="true">
-      <!-- Иконка фонаря -->
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M6 4h12v4l-2 2H8L6 8V4z"/>
-        <path d="M9 10l-1 10h8l-1-10"/>
-        <path d="M9 14h6"/>
-      </svg>
-    </div>
-    <div class="hud-bar-wrap">
-      <div class="hud-label">ФОНАРЬ</div>
-      <div class="hud-bar">
-        <div id="battery-fill" class="hud-bar-fill battery"></div>
-      </div>
-      <div id="battery-value" class="hud-value">100%</div>
-    </div>
-  </div>
-
-</div>
 
 <!-- ============ СЕНСОРНОЕ УПРАВЛЕНИЕ ============ -->
 <div id="controls" class="controls">
@@ -85,8 +39,8 @@
 
   <!-- Правая нижняя — действие -->
   <div class="action-zone">
-    <button id="btn-flashlight" class="action-btn flashlight active" aria-label="Фонарь">
-      <span class="action-label">ФОНАРЬ</span>
+    <button id="btn-spotlight" class="action-btn flashlight active" aria-label="Прожектор">
+      <span class="action-label">ПРОЖЕКТОР</span>
     </button>
   </div>
 
@@ -95,14 +49,13 @@
 <!-- ============ СТАРТОВЫЙ ЭКРАН ============ -->
 <div id="start-screen" class="overlay start-screen">
   <div class="overlay-content">
-    <h1 class="title">МЕГАЛОФОБИЯ</h1>
-    <p class="subtitle">ОНИ НАБЛЮДАЮТ</p>
-    <p class="hint">Исследуй мир и доберись до маяка.</p>
-    <button id="btn-play" class="cta-btn">ИГРАТЬ</button>
+    <h1 class="title">ЦИТАДЕЛЬ</h1>
+    <p class="subtitle">ПОСТ СМОТРИТЕЛЯ</p>
+    <button id="btn-play" class="cta-btn">ВОЙТИ</button>
   </div>
 </div>
 
-<!-- ============ ЭКРАН ПОРАЖЕНИЯ / ПОБЕДЫ ============ -->
+<!-- ============ ЭКРАН ФИНАЛА ============ -->
 <div id="end-screen" class="overlay end-screen hidden">
   <div class="overlay-content">
     <h1 id="end-title" class="title">ТЫ ПОГИБ</h1>
