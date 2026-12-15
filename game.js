@@ -100,9 +100,13 @@
     }
     ctx.putImageData(img, 0, 0);
 
+    /* Мягкие полупрозрачные трещины */
+    ctx.shadowBlur = 2.5;
+    ctx.shadowColor = 'rgba(28, 32, 40, 0.35)';
+
     for (let i = 0; i < 42; i++) {
-      ctx.strokeStyle = 'rgba(28, 32, 40, 0.85)';
-      ctx.lineWidth = 0.6 + Math.random() * 1.8;
+      ctx.strokeStyle = 'rgba(28, 32, 40, 0.3)';
+      ctx.lineWidth = 0.35 + Math.random() * 1.0;
       ctx.beginPath();
       let x = Math.random() * size;
       let y = Math.random() * size;
@@ -116,11 +120,13 @@
       ctx.stroke();
     }
 
+    ctx.shadowBlur = 0;
+
     for (let i = 0; i < 260; i++) {
       ctx.fillStyle = 'rgba(' +
         (80 + Math.random() * 90 | 0) + ',' +
         (84 + Math.random() * 90 | 0) + ',' +
-        (90 + Math.random() * 90 | 0) + ',0.14)';
+        (90 + Math.random() * 90 | 0) + ',0.1)';
       const px = Math.random() * size;
       const py = Math.random() * size;
       const r = Math.random() * 2.5;
@@ -164,8 +170,8 @@
   const rockMapTex        = createCrackedTexture(256);
   const rockBumpTex       = createNoiseTexture(256, 128, 90);
 
-  terrainMapTex.repeat.set(28, 28);
-  terrainBumpTex.repeat.set(28, 28);
+  terrainMapTex.repeat.set(10, 10);
+  terrainBumpTex.repeat.set(10, 10);
   megaMapTex.repeat.set(3, 10);
   megaBumpTex.repeat.set(3, 10);
   rockMapTex.repeat.set(2, 2);
@@ -283,7 +289,7 @@
     vertexColors: true,
     map: terrainMapTex,
     bumpMap: terrainBumpTex,
-    bumpScale: 0.35,
+    bumpScale: 0.15,
     roughness: 0.94,
     metalness: 0.06
   });
@@ -561,26 +567,27 @@
     addCrossbeams(group, w, h, d, megaMatDark);
     addWindows(group, w, h, d, 6);
 
+    /* Кабели уходят в землю (y = -2), толщина уменьшена в 2 раза */
     addCable(
       group,
       new THREE.Vector3(-w * 0.35, h * 0.92, d * 0.45),
-      new THREE.Vector3(-w * 0.9, h * 0.25, d * 0.55),
+      new THREE.Vector3(-w * 0.9, -2, d * 0.55),
       h * 0.15,
-      w * 0.012
+      w * 0.006
     );
     addCable(
       group,
       new THREE.Vector3(w * 0.35, h * 0.92, d * 0.45),
-      new THREE.Vector3(w * 0.9, h * 0.22, d * 0.55),
+      new THREE.Vector3(w * 0.9, -2, d * 0.55),
       h * 0.16,
-      w * 0.012
+      w * 0.006
     );
     addCable(
       group,
       new THREE.Vector3(0, h * 0.95, -d * 0.45),
-      new THREE.Vector3(w * 0.2, h * 0.35, -d * 0.8),
+      new THREE.Vector3(w * 0.2, -2, -d * 0.8),
       h * 0.12,
-      w * 0.011
+      w * 0.0055
     );
 
     const dot = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), redGlowMat);
@@ -686,26 +693,27 @@
 
     addWindows(group, height * 0.16, height * 0.7, height * 0.16, 5);
 
+    /* Кабели к земле, толщина уменьшена в 2 раза */
     addCable(
       group,
       new THREE.Vector3(height * 0.12, height * 0.85, height * 0.12),
-      new THREE.Vector3(height * 0.45, height * 0.35, height * 0.35),
+      new THREE.Vector3(height * 0.45, -2, height * 0.35),
       height * 0.14,
-      height * 0.008
+      height * 0.004
     );
     addCable(
       group,
       new THREE.Vector3(-height * 0.12, height * 0.85, height * 0.12),
-      new THREE.Vector3(-height * 0.45, height * 0.32, height * 0.38),
+      new THREE.Vector3(-height * 0.45, -2, height * 0.38),
       height * 0.15,
-      height * 0.008
+      height * 0.004
     );
     addCable(
       group,
       new THREE.Vector3(0, height * 0.82, -height * 0.14),
-      new THREE.Vector3(height * 0.18, height * 0.42, -height * 0.5),
+      new THREE.Vector3(height * 0.18, -2, -height * 0.5),
       height * 0.12,
-      height * 0.007
+      height * 0.0035
     );
 
     const eye = new THREE.Mesh(
@@ -782,9 +790,9 @@
       addCable(
         group,
         new THREE.Vector3(side * height * 0.17, legH + torsoH * 0.72, 0),
-        new THREE.Vector3(side * height * 0.28, legH * 0.25, height * 0.08),
+        new THREE.Vector3(side * height * 0.28, -2, height * 0.08),
         height * 0.12,
-        height * 0.005
+        height * 0.0025
       );
     }
 
@@ -837,11 +845,11 @@
     return group;
   }
 
-  /* --- Гиганты вдоль пути к маяку (70–140 м) --- */
-  createMonolith(-45, -55, 18, 170, 18);
+  /* --- Гиганты: ближайшие монолиты отодвинуты на 25 м дальше --- */
+  createMonolith(-61, -74, 18, 170, 18);
   createMechGiant(-75, -85, 160);
   createStatue(-55, -105, 190);
-  createMonolith(-25, -95, 22, 200, 22);
+  createMonolith(-31, -119, 22, 200, 22);
   createMechGiant(-90, -100, 180);
   createStatue(-30, -130, 200);
 
@@ -851,7 +859,7 @@
   createMonolith(90, -140, 26, 210, 26);
 
   /* ================================================================
-     ЧАСТИЦЫ ПЫЛИ (мягкие спрайты)
+     ЧАСТИЦЫ ПЫЛИ
      ================================================================ */
   const PARTICLE_COUNT = 600;
   const particlePositions  = new Float32Array(PARTICLE_COUNT * 3);
@@ -1082,7 +1090,7 @@
     playerX: 0,
     playerZ: 0,
     yaw: 0,
-    pitch: 0.22,
+    pitch: 0.09,
     cameraY: 1.7,
     targetCameraY: 1.7,
     bobPhase: 0,
@@ -1264,7 +1272,7 @@
     state.playerX        = 0;
     state.playerZ        = 0;
     state.yaw            = Math.atan2(-beaconPos.x, -beaconPos.z);
-    state.pitch          = 0.22;
+    state.pitch          = 0.09;
     state.cameraY        = 1.7;
     state.targetCameraY  = 1.7;
     state.bobPhase       = 0;
@@ -1720,7 +1728,7 @@
      СТАРТОВЫЙ РАКУРС
      ================================================================ */
   state.yaw   = Math.atan2(-beaconPos.x, -beaconPos.z);
-  state.pitch = 0.22;
+  state.pitch = 0.09;
 
   const startEuler = new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ');
   camera.quaternion.setFromEuler(startEuler);
