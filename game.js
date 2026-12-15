@@ -1,1478 +1,1426 @@
 (function () {
   'use strict';
 
-  /* =========================================================
-     УТИЛИТЫ
-     ========================================================= */
-  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-  const lerp  = (a, b, t) => a + (b - a) * t;
-  const rand  = (a, b) => a + Math.random() * (b - a);
+  /* ================================================================
+     DOM ССЫЛКИ
+     ================================================================ */
+  const canvas          = document.getElementById('game');
+  const beaconFill      = document.getElementById('beacon-fill');
+  const beaconDist      = document.getElementById('beacon-dist');
+  const panicFill       = document.getElementById('panic-fill');
+  const panicValue      = document.getElementById('panic-value');
+  const batteryFill     = document.getElementById('battery-fill');
+  const batteryValue    = document.getElementById('battery-value');
+  const btnForward      = document.getElementById('btn-forward');
+  const btnBack         = document.getElementById('btn-back');
+  const btnHide         = document.getElementById('btn-hide');
+  const btnFlashlight   = document.getElementById('btn-flashlight');
+  const lookZone        = document.getElementById('look-zone');
+  const startScreen     = document.getElementById('start-screen');
+  const endScreen       = document.getElementById('end-screen');
+  const btnPlay         = document.getElementById('btn-play');
+  const btnRestart      = document.getElementById('btn-restart');
+  const endTitle        = document.getElementById('end-title');
+  const endSubtitle     = document.getElementById('end-subtitle');
+  const endStats        = document.getElementById('end-stats');
 
-  const seededRand = (seed) => {
-    const x = Math.sin(seed * 127.1) * 43758.5453;
-    return x - Math.floor(x);
-  };
+  /* ================================================================
+     RENDERER / SCENE / CAMERA
+     ================================================================ */
+  const renderer = new THREE.WebGLRenderer({
+    canvas: canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+    alpha: false
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x080c12);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
 
-  const vibrate = (pattern) => {
-    if (typeof navigator.vibrate === 'function') {
-      try { navigator.vibrate(pattern); } catch (e) {}
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x080c12);
+  scene.fog = new THREE.FogExp2(0x080c12, 0.0085);
+
+  const camera = new THREE.PerspectiveCamera(
+    75,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    2000
+  );
+  camera.position.set(0, 1.7, 0);
+  scene.add(camera);
+
+  /* ================================================================
+     ОСВЕЩЕНИЕ
+     ================================================================ */
+  const hemiLight = new THREE.HemisphereLight(0x2a3442, 0x080a10, 0.38);
+  scene.add(hemiLight);
+
+  const moonLight = new THREE.DirectionalLight(0x5a6878, 0.5);
+  moonLight.position.set(100, 300, 150);
+  scene.add(moonLight);
+
+  const ambientLight = new THREE.AmbientLight(0x1a2028, 0.15);
+  scene.add(ambientLight);
+
+  /* ================================================================
+     ФОНАРЬ (SpotLight)
+     ================================================================ */
+  const flashlight = new THREE.SpotLight(0xfff2d0, 0, 65, Math.PI / 7, 0.45, 1.2);
+  flashlight.position.set(0, 1.7, 0);
+  flashlight.target.position.set(0, 1.7, -1);
+  scene.add(flashlight);
+  scene.add(flashlight.target);
+
+  /* ================================================================
+     ШУМ / ЛАНДШАФТ
+     ================================================================ */
+  function hash2(x, y) {
+    const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  function noise2(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy);
+    const b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1);
+    const d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+
+  function fbm(x, y, octaves) {
+    octaves = octaves || 4;
+    let value = 0;
+    let amp = 0.5;
+    let freq = 1;
+    for (let i = 0; i < octaves; i++) {
+      value += amp * noise2(x * freq, y * freq);
+      freq *= 2.05;
+      amp *= 0.5;
     }
-  };
-
-  /* =========================================================
-     КОНСТАНТЫ
-     ========================================================= */
-  const TERRAIN_STEP   = 40;
-  const START_X        = 60;
-  const GOAL_X         = 3000;
-  const DUST_COUNT     = 60;
-
-  /* =========================================================
-     CANVAS
-     ========================================================= */
-  const canvas = document.getElementById('game');
-  const ctx    = canvas.getContext('2d');
-  const app    = document.getElementById('app');
-
-  let W = 0, H = 0, DPR = 1;
-
-  function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth;
-    H = window.innerHeight;
-    canvas.width  = Math.floor(W * DPR);
-    canvas.height = Math.floor(H * DPR);
-    canvas.style.width  = W + 'px';
-    canvas.style.height = H + 'px';
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  }
-  window.addEventListener('resize', resize);
-  resize();
-
-  /* =========================================================
-     СОСТОЯНИЕ
-     ========================================================= */
-  const state = {
-    running: false,
-    dead: false,
-    won: false,
-    time: 0,
-    lastT: 0,
-
-    hero: {
-      x: START_X,
-      crouching: false,
-      lampOn: true,
-      dir: 1,
-      hasMoved: false,
-      hasHidden: false,
-    },
-
-    goalX: GOAL_X,
-
-    panic: 0,
-    lamp: 100,
-    distance: 0,
-    displayPanic: 0,
-    displayLamp: 100,
-    displayProgress: 0,
-
-    camX: START_X,
-    zoom: 1,
-    shakeX: 0,
-    shakeY: 0,
-
-    input: { left: false, right: false },
-
-    giants: [],
-    rocks: [],
-    terrainHeights: [],
-    dustParticles: [],
-
-    audio: null,
-    nextBeat: 0,
-    hideHintActive: false,
-  };
-
-  /* =========================================================
-     ЗВУК (Web Audio API)
-     ========================================================= */
-  function createAudio() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-
-    const ac = new AC();
-
-    const master = ac.createGain();
-    master.gain.value = 0;
-    master.connect(ac.destination);
-
-    // --- Базовый саб-бас гул ---
-    const osc1 = ac.createOscillator();
-    osc1.type = 'sine';
-    osc1.frequency.value = 38;
-
-    const osc2 = ac.createOscillator();
-    osc2.type = 'sine';
-    osc2.frequency.value = 41;
-
-    const g1 = ac.createGain();
-    g1.gain.value = 0.32;
-    const g2 = ac.createGain();
-    g2.gain.value = 0.18;
-
-    osc1.connect(g1);
-    osc2.connect(g2);
-
-    const lp = ac.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 110;
-    lp.Q.value = 0.7;
-
-    g1.connect(lp);
-    g2.connect(lp);
-    lp.connect(master);
-
-    // --- Отдельный гул от гигантов ---
-    const rumble = ac.createOscillator();
-    rumble.type = 'sine';
-    rumble.frequency.value = 29;
-    const rumbleGain = ac.createGain();
-    rumbleGain.gain.value = 0;
-    const rumbleFilter = ac.createBiquadFilter();
-    rumbleFilter.type = 'lowpass';
-    rumbleFilter.frequency.value = 75;
-    rumble.connect(rumbleFilter);
-    rumbleFilter.connect(rumbleGain);
-    rumbleGain.connect(master);
-
-    // --- Сердцебиение ---
-    const hbOsc = ac.createOscillator();
-    hbOsc.type = 'sine';
-    hbOsc.frequency.value = 52;
-    const hbGain = ac.createGain();
-    hbGain.gain.value = 0;
-    hbOsc.connect(hbGain);
-    hbGain.connect(master);
-
-    // --- Шумовой буфер (для шороха) ---
-    const noiseBuffer = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
-    const nd = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-
-    osc1.start();
-    osc2.start();
-    rumble.start();
-    hbOsc.start();
-
-    master.gain.setValueAtTime(0, ac.currentTime);
-    master.gain.linearRampToValueAtTime(0.55, ac.currentTime + 2.0);
-
-    if (ac.state === 'suspended') ac.resume();
-
-    return {
-      ac, master,
-      g1, g2, lp,
-      rumble, rumbleGain, rumbleFilter,
-      hbOsc, hbGain,
-      noiseBuffer,
-    };
+    return value;
   }
 
-  function triggerHeartbeat(strength) {
-    const a = state.audio;
-    if (!a) return;
-    const t = a.ac.currentTime;
-    const g = a.hbGain.gain;
-
-    g.cancelScheduledValues(t);
-    g.setValueAtTime(0, t);
-    g.linearRampToValueAtTime(strength, t + 0.03);
-    g.exponentialRampToValueAtTime(0.001, t + 0.14);
-
-    g.setValueAtTime(0, t + 0.18);
-    g.linearRampToValueAtTime(strength * 0.75, t + 0.21);
-    g.exponentialRampToValueAtTime(0.001, t + 0.34);
+  function terrainHeight(x, z) {
+    const n1 = fbm(x * 0.015 + 13.7, z * 0.015 - 7.3, 4);
+    const n2 = fbm(x * 0.05 - 21.4, z * 0.05 + 19.1, 3);
+    let h = (n1 - 0.5) * 5.5 + (n2 - 0.5) * 1.8;
+    const d = Math.sqrt(x * x + z * z);
+    const flat = Math.max(0, 1 - d / 60);
+    h *= (1 - flat * 0.85);
+    return h;
   }
 
-  function playClick() {
-    const a = state.audio;
-    if (!a) return;
-    const t = a.ac.currentTime;
-    const osc = a.ac.createOscillator();
-    const g = a.ac.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(1900, t);
-    osc.frequency.exponentialRampToValueAtTime(600, t + 0.025);
-    g.gain.setValueAtTime(0.12, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
-    osc.connect(g);
-    g.connect(a.master);
-    osc.start(t);
-    osc.stop(t + 0.06);
-  }
+  /* ================================================================
+     ЗЕМЛЯ
+     ================================================================ */
+  const TERRAIN_SIZE = 900;
+  const TERRAIN_SEG  = 160;
 
-  function playRustle() {
-    const a = state.audio;
-    if (!a) return;
-    const t = a.ac.currentTime;
-    const src = a.ac.createBufferSource();
-    src.buffer = a.noiseBuffer;
-    src.loop = false;
-    const filter = a.ac.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 380;
-    filter.Q.value = 0.7;
-    const g = a.ac.createGain();
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.exponentialRampToValueAtTime(0.20, t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(a.master);
-    src.start(t);
-    src.stop(t + 0.28);
-  }
+  const terrainGeo = new THREE.PlaneGeometry(
+    TERRAIN_SIZE, TERRAIN_SIZE, TERRAIN_SEG, TERRAIN_SEG
+  );
+  terrainGeo.rotateX(-Math.PI / 2);
 
-  function updateDrone(panic01) {
-    const a = state.audio;
-    if (!a) return;
-    const t = a.ac.currentTime;
-    a.g1.gain.setTargetAtTime(lerp(0.28, 0.75, panic01), t, 0.4);
-    a.g2.gain.setTargetAtTime(lerp(0.14, 0.44, panic01), t, 0.4);
-    a.lp.frequency.setTargetAtTime(lerp(85, 170, panic01), t, 0.4);
+  const tPos = terrainGeo.attributes.position;
+  for (let i = 0; i < tPos.count; i++) {
+    const x = tPos.getX(i);
+    const z = tPos.getZ(i);
+    tPos.setY(i, terrainHeight(x, z));
   }
+  terrainGeo.computeVertexNormals();
 
-  function updateRumble(proximity01) {
-    const a = state.audio;
-    if (!a) return;
-    const t = a.ac.currentTime;
-    a.rumbleGain.gain.setTargetAtTime(proximity01 * 0.55, t, 0.35);
-    a.rumbleFilter.frequency.setTargetAtTime(60 + proximity01 * 40, t, 0.4);
+  const tColors = new Float32Array(tPos.count * 3);
+  for (let i = 0; i < tPos.count; i++) {
+    const x = tPos.getX(i);
+    const z = tPos.getZ(i);
+    const h = tPos.getY(i);
+    const n = fbm(x * 0.03 + 100, z * 0.03 + 50, 3);
+    const t = Math.max(0, Math.min(1, (h + 4) / 8));
+    tColors[i * 3]     = 0.075 + n * 0.05 + t * 0.055;
+    tColors[i * 3 + 1] = 0.085 + n * 0.05 + t * 0.05;
+    tColors[i * 3 + 2] = 0.095 + n * 0.04 + t * 0.03;
   }
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
 
-  /* =========================================================
-     ГЕНЕРАЦИЯ МИРА
-     ========================================================= */
-  function generateTerrain() {
-    state.terrainHeights = [];
-    const count = Math.ceil((state.goalX + 600) / TERRAIN_STEP) + 4;
-    for (let i = 0; i < count; i++) {
-      const h =
-        Math.sin(i * 0.28) * 14 +
-        Math.sin(i * 0.71) * 9 +
-        (seededRand(i * 3.17) - 0.5) * 7;
-      state.terrainHeights.push(h);
+  const terrainMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.95,
+    metalness: 0.05,
+    flatShading: false
+  });
+  const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+  scene.add(terrain);
+
+  /* ================================================================
+     КАМНИ-УКРЫТИЯ
+     ================================================================ */
+  const rocks          = [];
+  const rockPositions  = []; // {x, z, radius}
+  const rockGeos       = [];
+  const rockMat        = new THREE.MeshStandardMaterial({
+    color: 0x1e242c,
+    roughness: 0.9,
+    metalness: 0.15,
+    flatShading: true
+  });
+
+  for (let i = 0; i < 4; i++) {
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    const pos = g.attributes.position;
+    for (let j = 0; j < pos.count; j++) {
+      const x = pos.getX(j);
+      const y = pos.getY(j);
+      const z = pos.getZ(j);
+      const n = noise2(x * 3 + i * 10, z * 3 + y * 3 + i * 7);
+      const scale = 0.7 + n * 0.6;
+      pos.setXYZ(j, x * scale, y * scale, z * scale);
     }
+    g.computeVertexNormals();
+    rockGeos.push(g);
   }
 
-  function terrainHeightAt(x) {
-    const arr = state.terrainHeights;
-    if (arr.length === 0) return 0;
-    const idx = x / TERRAIN_STEP;
-    const i0 = Math.floor(idx);
-    const i1 = i0 + 1;
-    if (i0 < 0) return arr[0];
-    if (i0 >= arr.length - 1) return arr[arr.length - 1];
-    const t = idx - i0;
-    return lerp(arr[i0], arr[i1], t);
-  }
-
-  function generateWorld() {
-    state.giants = [];
-    state.rocks  = [];
-
-    const len = state.goalX + 400;
-
-    // Дальние левиафаны
-    for (let i = 0; i < 7; i++) {
-      state.giants.push({
-        layer: 0,
-        x: rand(200, len - 200),
-        baseW: rand(220, 400),
-        baseH: rand(340, 720),
-        type: 'leviathan',
-        phase: rand(0, Math.PI * 2),
-        danger: 0.55,
-        lookDist: 700,
-        proximityDist: 520,
-      });
-    }
-
-    // Колоссальные статуи
-    for (let i = 0; i < 9; i++) {
-      state.giants.push({
-        layer: 1,
-        x: rand(300, len - 300),
-        baseW: rand(160, 280),
-        baseH: rand(440, 860),
-        type: 'statue',
-        seed: Math.random() * 1000,
-        danger: 0.85,
-        lookDist: 820,
-        proximityDist: 620,
-      });
-    }
-
-    // Ржавые мегаконструкции
-    for (let i = 0; i < 8; i++) {
-      state.giants.push({
-        layer: 2,
-        x: rand(250, len - 250),
-        baseW: rand(200, 340),
-        baseH: rand(380, 780),
-        type: 'structure',
-        seed: Math.random() * 1000,
-        danger: 0.7,
-        lookDist: 720,
-        proximityDist: 560,
-      });
-    }
-
-    // Гарантированный дальний левиафан для оживления старта
-    state.giants.push({
-      layer: 0,
-      x: 340,
-      baseW: 320,
-      baseH: 600,
-      type: 'leviathan',
-      phase: 1.2,
-      danger: 0.55,
-      lookDist: 700,
-      proximityDist: 520,
-    });
-
-    state.giants.sort((a, b) => a.x - b.x);
-
-    // Камни-укрытия
-    for (let i = 0; i < 42; i++) {
-      state.rocks.push({
-        x: rand(150, len - 150),
-        w: rand(34, 74),
-        h: rand(28, 58),
-        seed: Math.random() * 1000,
-      });
-    }
-    state.rocks = state.rocks
-      .filter((r) => Math.abs(r.x - state.goalX) > 120)
-      .sort((a, b) => a.x - b.x);
-  }
-
-  function generateDust() {
-    state.dustParticles = [];
-    for (let i = 0; i < DUST_COUNT; i++) {
-      state.dustParticles.push({
-        x: Math.random() * 4000,
-        y: Math.random(),
-        vx: rand(-8, 8),
-        vy: rand(-3, 3),
-        size: rand(0.6, 2.2),
-        alpha: rand(0.08, 0.34),
-        phase: Math.random() * Math.PI * 2,
-      });
-    }
-  }
-
-  function updateDust(dt) {
-    for (const p of state.dustParticles) {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt * 0.02;
-      p.phase += dt * 1.2;
-      if (p.y < 0) p.y += 1;
-      if (p.y > 1) p.y -= 1;
-    }
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: НЕБО
-     ========================================================= */
-  function drawSky() {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0.00, '#0b1420');
-    g.addColorStop(0.40, '#132232');
-    g.addColorStop(0.72, '#1a2a3a');
-    g.addColorStop(1.00, '#0a121c');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-
-    // Тусклые «звёзды»
-    ctx.save();
-    for (let i = 0; i < 44; i++) {
-      const sx = seededRand(i * 3.13) * W;
-      const sy = seededRand(i * 7.71) * H * 0.55;
-      const a  = 0.10 + seededRand(i * 5.31) * 0.20;
-      ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(state.time * 0.001 + i));
-      ctx.fillStyle = '#9fb4cc';
-      ctx.fillRect(sx, sy, 1.5, 1.5);
-    }
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: GOD RAYS (диагональные лучи света)
-     ========================================================= */
-  function drawGodRays() {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-
-    const t = state.time * 0.00008;
-    const rays = 6;
-
-    for (let i = 0; i < rays; i++) {
-      const baseX = (i / rays) * (W + 200) - 100;
-      const sway  = Math.sin(t + i * 1.7) * 30;
-      const x = baseX + sway;
-      const w = 90 + Math.sin(t * 0.7 + i * 2.3) * 34;
-      const tilt = 0.18 + Math.sin(t * 0.4 + i) * 0.05;
-      const intensity = 0.06 + Math.abs(Math.sin(t + i * 0.9)) * 0.05;
-
-      const grad = ctx.createLinearGradient(x, 0, x + w * tilt * 3, H);
-      grad.addColorStop(0.0, `rgba(190, 215, 235, ${intensity})`);
-      grad.addColorStop(0.4, `rgba(170, 195, 220, ${intensity * 0.4})`);
-      grad.addColorStop(1.0, 'rgba(150, 180, 210, 0)');
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(x - w * 0.35, 0);
-      ctx.lineTo(x + w * 0.35, 0);
-      ctx.lineTo(x + w * 1.2 + w * tilt * 3, H);
-      ctx.lineTo(x - w * 1.2 + w * tilt * 3, H);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: ТУМАН
-     ========================================================= */
-  function drawFog(topY, baseY, color, alpha) {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    const g = ctx.createLinearGradient(0, topY, 0, baseY);
-    g.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    g.addColorStop(1, color);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, topY, W, baseY - topY);
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: ГИГАНТ (с контровым светом)
-     ========================================================= */
-  function drawGiant(g, groundY) {
-    const par = [0.15, 0.35, 0.62][g.layer];
-    const screenX = (g.x - state.camX) * par + W * 0.5;
-    const baseY = groundY + terrainHeightAt(g.x) * par * 0.8;
-
-    const drawH = g.baseH * (0.85 + 0.15 * par);
-    const drawW = g.baseW * (0.70 + 0.30 * par);
-
-    if (screenX + drawW < -180 || screenX - drawW > W + 180) return;
-
-    const layerAlpha = [0.28, 0.55, 0.80][g.layer];
-    const fillColor  = ['#0a141e', '#0c1622', '#080f18'][g.layer];
-    const rimColor   = [
-      'rgba(90, 130, 170, 0.38)',
-      'rgba(130, 170, 210, 0.58)',
-      'rgba(160, 200, 235, 0.72)',
-    ][g.layer];
-
-    ctx.save();
-    ctx.globalAlpha = layerAlpha;
-    ctx.fillStyle = fillColor;
-
-    // Контровой свет — тонкий штрих по контуру
-    ctx.strokeStyle = rimColor;
-    ctx.lineWidth = 1.4 + par * 1.8;
-    ctx.lineJoin = 'round';
-
-    if (g.type === 'leviathan') {
-      const bob = Math.sin(state.time * 0.0004 + g.phase) * 8;
-
-      ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.5, baseY);
-      ctx.bezierCurveTo(
-        screenX - drawW * 0.35, baseY - drawH * 0.55 + bob,
-        screenX - drawW * 0.10, baseY - drawH * 0.88 + bob,
-        screenX,                baseY - drawH * 0.92 + bob
-      );
-      ctx.bezierCurveTo(
-        screenX + drawW * 0.10, baseY - drawH * 0.88 + bob,
-        screenX + drawW * 0.35, baseY - drawH * 0.55 + bob,
-        screenX + drawW * 0.5,  baseY
-      );
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Тусклые глаза
-      ctx.globalAlpha = layerAlpha * 0.55;
-      ctx.fillStyle = '#b4543f';
-      const eyeY = baseY - drawH * 0.74 + bob;
-      ctx.beginPath();
-      ctx.arc(screenX - drawW * 0.10, eyeY, 2.6, 0, Math.PI * 2);
-      ctx.arc(screenX + drawW * 0.10, eyeY, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-
-    } else if (g.type === 'statue') {
-      ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.35, baseY);
-      ctx.lineTo(screenX - drawW * 0.28, baseY - drawH * 0.55);
-      ctx.lineTo(screenX - drawW * 0.22, baseY - drawH * 0.72);
-      ctx.lineTo(screenX - drawW * 0.40, baseY - drawH * 0.78);
-      ctx.lineTo(screenX - drawW * 0.42, baseY - drawH * 0.90);
-      ctx.lineTo(screenX - drawW * 0.18, baseY - drawH * 0.97);
-      ctx.lineTo(screenX - drawW * 0.15, baseY - drawH * 1.15);
-      ctx.lineTo(screenX + drawW * 0.15, baseY - drawH * 1.15);
-      ctx.lineTo(screenX + drawW * 0.18, baseY - drawH * 0.97);
-      ctx.lineTo(screenX + drawW * 0.42, baseY - drawH * 0.90);
-      ctx.lineTo(screenX + drawW * 0.40, baseY - drawH * 0.78);
-      ctx.lineTo(screenX + drawW * 0.22, baseY - drawH * 0.72);
-      ctx.lineTo(screenX + drawW * 0.28, baseY - drawH * 0.55);
-      ctx.lineTo(screenX + drawW * 0.35, baseY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Намёк на черты лица
-      ctx.globalAlpha = layerAlpha * 0.45;
-      ctx.strokeStyle = '#1c2a3a';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.08, baseY - drawH * 1.08);
-      ctx.lineTo(screenX - drawW * 0.04, baseY - drawH * 1.02);
-      ctx.moveTo(screenX + drawW * 0.08, baseY - drawH * 1.08);
-      ctx.lineTo(screenX + drawW * 0.04, baseY - drawH * 1.02);
-      ctx.stroke();
-
-    } else {
-      const s = g.seed;
-      ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.42, baseY);
-      ctx.lineTo(screenX - drawW * 0.34, baseY - drawH * 0.40);
-      ctx.lineTo(screenX - drawW * 0.50, baseY - drawH * 0.45);
-      ctx.lineTo(screenX - drawW * 0.30, baseY - drawH * 0.75);
-      ctx.lineTo(screenX - drawW * 0.36, baseY - drawH * 1.05);
-      ctx.lineTo(screenX + drawW * 0.30, baseY - drawH * 1.15);
-      ctx.lineTo(screenX + drawW * 0.38, baseY - drawH * 0.85);
-      ctx.lineTo(screenX + drawW * 0.28, baseY - drawH * 0.60);
-      ctx.lineTo(screenX + drawW * 0.48, baseY - drawH * 0.50);
-      ctx.lineTo(screenX + drawW * 0.40, baseY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Рёбра-распорки
-      ctx.globalAlpha = layerAlpha * 0.6;
-      ctx.strokeStyle = '#1c2a3a';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 4; i++) {
-        ctx.beginPath();
-        ctx.moveTo(
-          screenX - drawW * 0.36 + i * drawW * 0.18,
-          baseY - drawH * 0.15
-        );
-        ctx.lineTo(
-          screenX - drawW * 0.20 + i * drawW * 0.12,
-          baseY - drawH * (0.55 + seededRand(s + i) * 0.40)
-        );
-        ctx.stroke();
-      }
-
-      // Тусклый маячок
-      ctx.globalAlpha = layerAlpha * (0.4 + 0.3 * Math.sin(state.time * 0.002 + s));
-      ctx.fillStyle = '#b4543f';
-      ctx.beginPath();
-      ctx.arc(screenX + drawW * 0.10, baseY - drawH * 0.70, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: КАМЕНЬ
-     ========================================================= */
-  function drawRock(r, groundY) {
-    const screenX = r.x - state.camX + W * 0.5;
-    const baseY = groundY + terrainHeightAt(r.x);
-    if (screenX + r.w < -60 || screenX - r.w > W + 60) return;
-
-    ctx.save();
-    ctx.fillStyle = '#0a121c';
-    ctx.beginPath();
-    ctx.moveTo(screenX - r.w * 0.50, baseY);
-    ctx.lineTo(screenX - r.w * 0.35, baseY - r.h * 0.70);
-    ctx.lineTo(screenX - r.w * 0.15, baseY - r.h * 0.90);
-    ctx.lineTo(screenX + r.w * 0.10, baseY - r.h * 1.00);
-    ctx.lineTo(screenX + r.w * 0.30, baseY - r.h * 0.75);
-    ctx.lineTo(screenX + r.w * 0.45, baseY - r.h * 0.40);
-    ctx.lineTo(screenX + r.w * 0.50, baseY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Контровой свет
-    ctx.strokeStyle = 'rgba(140, 170, 200, 0.22)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: РЕЛЬЕФ ЗЕМЛИ
-     ========================================================= */
-  function drawTerrain(groundY) {
-    const arr = state.terrainHeights;
-    if (arr.length === 0) return;
-
-    const leftX  = state.camX - W * 0.5 - 60;
-    const rightX = state.camX + W * 0.5 + 60;
-
-    const startIdx = Math.max(0, Math.floor(leftX / TERRAIN_STEP));
-    const endIdx   = Math.min(arr.length - 1, Math.ceil(rightX / TERRAIN_STEP));
-
-    if (endIdx < startIdx) return;
-
-    ctx.beginPath();
-    ctx.moveTo(-10, H);
-    ctx.lineTo(-10, groundY + terrainHeightAt(leftX));
-
-    for (let i = startIdx; i <= endIdx; i++) {
-      const x = i * TERRAIN_STEP - state.camX + W * 0.5;
-      ctx.lineTo(x, groundY + arr[i]);
-    }
-
-    ctx.lineTo(W + 10, groundY + terrainHeightAt(rightX));
-    ctx.lineTo(W + 10, H);
-    ctx.closePath();
-
-    const g = ctx.createLinearGradient(0, groundY - 40, 0, H);
-    g.addColorStop(0, '#0c1520');
-    g.addColorStop(1, '#030608');
-    ctx.fillStyle = g;
-    ctx.fill();
-
-    // Верхняя грань — тонкий холодный блик
-    ctx.beginPath();
-    let first = true;
-    for (let i = startIdx; i <= endIdx; i++) {
-      const x = i * TERRAIN_STEP - state.camX + W * 0.5;
-      const y = groundY + arr[i];
-      if (first) { ctx.moveTo(x, y); first = false; }
-      else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = 'rgba(130, 160, 190, 0.14)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: ПЫЛЬ
-     ========================================================= */
-  function drawDust(groundY) {
-    ctx.save();
-    const parallax = 0.55;
-
-    for (const p of state.dustParticles) {
-      const relX = (p.x - state.camX * parallax);
-      const wrappedX = ((relX % (W + 100)) + (W + 100)) % (W + 100) - 50;
-      const screenY = 100 + p.y * (groundY - 120);
-
-      if (screenY < 0 || screenY > groundY + 10) continue;
-
-      const twinkle = 0.6 + 0.4 * Math.sin(p.phase);
-      ctx.globalAlpha = p.alpha * twinkle;
-      ctx.fillStyle = '#b8c8d8';
-      ctx.beginPath();
-      ctx.arc(wrappedX, screenY, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: ГЕРОЙ + ОБЪЁМНЫЙ ЛУЧ
-     ========================================================= */
-  function drawHero(groundY) {
-    const hero = state.hero;
-    const screenX = hero.x - state.camX + W * 0.5;
-    const baseY = groundY + terrainHeightAt(hero.x);
-
-    const bodyH = hero.crouching ? 14 : 22;
-    const bodyW = 10;
-    const y = baseY - bodyH;
-
-    ctx.save();
-
-    // Луч фонаря
-    if (hero.lampOn && state.lamp > 0) {
-      const intensity = state.lamp / 100;
-      const dir = hero.dir;
-      const beamLen = 175 * intensity;
-      const ox = screenX + dir * 3;
-      const oy = y + bodyH * 0.42;
-
-      const ang = dir > 0 ? 0 : Math.PI;
-
-      // Внешний «объёмный» конус
-      const outerSpread = 0.24;
-      const outerGrad = ctx.createLinearGradient(
-        ox, oy,
-        ox + dir * beamLen, oy
-      );
-      outerGrad.addColorStop(0.0, `rgba(240, 220, 170, ${0.34 * intensity})`);
-      outerGrad.addColorStop(0.35, `rgba(220, 200, 150, ${0.18 * intensity})`);
-      outerGrad.addColorStop(1.0, 'rgba(200, 180, 130, 0)');
-
-      ctx.fillStyle = outerGrad;
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      ctx.lineTo(
-        ox + Math.cos(ang - outerSpread) * beamLen,
-        oy + Math.sin(ang - outerSpread) * beamLen
-      );
-      ctx.lineTo(
-        ox + Math.cos(ang + outerSpread) * beamLen,
-        oy + Math.sin(ang + outerSpread) * beamLen
-      );
-      ctx.closePath();
-      ctx.fill();
-
-      // Внутренний «яркий» конус
-      const innerSpread = 0.09;
-      const innerLen = beamLen * 0.72;
-      const innerGrad = ctx.createLinearGradient(ox, oy, ox + dir * innerLen, oy);
-      innerGrad.addColorStop(0.0, `rgba(252, 238, 200, ${0.55 * intensity})`);
-      innerGrad.addColorStop(0.6, `rgba(240, 220, 170, ${0.20 * intensity})`);
-      innerGrad.addColorStop(1.0, 'rgba(220, 200, 150, 0)');
-
-      ctx.fillStyle = innerGrad;
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      ctx.lineTo(
-        ox + Math.cos(ang - innerSpread) * innerLen,
-        oy + Math.sin(ang - innerSpread) * innerLen
-      );
-      ctx.lineTo(
-        ox + Math.cos(ang + innerSpread) * innerLen,
-        oy + Math.sin(ang + innerSpread) * innerLen
-      );
-      ctx.closePath();
-      ctx.fill();
-
-      // Локальное свечение у источника
-      const srcGrad = ctx.createRadialGradient(ox, oy, 0, ox, oy, 12);
-      srcGrad.addColorStop(0.0, `rgba(255, 246, 214, ${0.9 * intensity})`);
-      srcGrad.addColorStop(0.5, `rgba(240, 220, 170, ${0.35 * intensity})`);
-      srcGrad.addColorStop(1.0, 'rgba(240, 220, 170, 0)');
-      ctx.fillStyle = srcGrad;
-      ctx.beginPath();
-      ctx.arc(ox, oy, 12, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Силуэт скафандра
-    ctx.fillStyle = '#2a3a4a';
-    // Ноги
-    ctx.fillRect(screenX - 3.0, y + bodyH * 0.60, 2.5, bodyH * 0.40);
-    ctx.fillRect(screenX + 0.5, y + bodyH * 0.60, 2.5, bodyH * 0.40);
-    // Торс
-    ctx.fillRect(screenX - bodyW * 0.5, y + bodyH * 0.28, bodyW, bodyH * 0.45);
-    // Шлем
-    ctx.beginPath();
-    ctx.arc(screenX, y + bodyH * 0.18, bodyH * 0.18, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Отблеск визора
-    ctx.fillStyle = hero.lampOn ? '#d8c898' : '#3a4a5a';
-    ctx.beginPath();
-    ctx.arc(screenX + hero.dir * 1.5, y + bodyH * 0.17, bodyH * 0.09, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Индикатор ранца
-    ctx.fillStyle = state.lamp > 0 ? '#c9b27a' : '#4a3a2a';
-    ctx.fillRect(screenX - 3, y + bodyH * 0.32, 1.5, 1.5);
-
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: МАЯК
-     ========================================================= */
-  function drawBeacon(groundY) {
-    const screenX = state.goalX - state.camX + W * 0.5;
-    const baseY = groundY + terrainHeightAt(state.goalX);
-    if (screenX < -280 || screenX > W + 280) return;
-
-    ctx.save();
-
-    const g = ctx.createLinearGradient(screenX, baseY, screenX, baseY - 440);
-    g.addColorStop(0.0, 'rgba(180, 220, 255, 0.55)');
-    g.addColorStop(0.4, 'rgba(140, 200, 240, 0.15)');
-    g.addColorStop(1.0, 'rgba(140, 200, 240, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(screenX - 6,  baseY);
-    ctx.lineTo(screenX - 30, baseY - 440);
-    ctx.lineTo(screenX + 30, baseY - 440);
-    ctx.lineTo(screenX + 6,  baseY);
-    ctx.closePath();
-    ctx.fill();
-
-    const rg = ctx.createRadialGradient(
-      screenX, baseY - 40, 0,
-      screenX, baseY - 40, 60
-    );
-    rg.addColorStop(0.0, 'rgba(220, 240, 255, 0.9)');
-    rg.addColorStop(0.5, 'rgba(140, 200, 240, 0.35)');
-    rg.addColorStop(1.0, 'rgba(140, 200, 240, 0)');
-    ctx.fillStyle = rg;
-    ctx.beginPath();
-    ctx.arc(screenX, baseY - 40, 60, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#1a2a3a';
-    ctx.fillRect(screenX - 4, baseY - 80, 8, 80);
-    ctx.fillStyle = '#d8ecff';
-    ctx.fillRect(screenX - 2, baseY - 60, 4, 20);
-
-    ctx.restore();
-  }
-
-  function drawBeaconIndicator() {
-    const dist = state.goalX - state.hero.x;
-    const beaconScreenX = state.goalX - state.camX + W * 0.5;
-
-    if (dist <= 0 || dist > 1600 || beaconScreenX < W + 30) return;
-
-    ctx.save();
-    const pulse = 0.5 + 0.5 * Math.sin(state.time * 0.004);
-    ctx.globalAlpha = 0.35 + 0.45 * pulse;
-    ctx.fillStyle = '#a8d8f0';
-
-    const y = H * 0.55;
-    const x = W - 22;
-
-    ctx.beginPath();
-    ctx.moveTo(x,      y - 10);
-    ctx.lineTo(x + 12, y);
-    ctx.lineTo(x,      y + 10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  /* =========================================================
-     ЛОГИКА
-     ========================================================= */
-  function update(dt) {
-    state.time += dt * 1000;
-    updateDust(dt);
-
-    if (!state.running || state.dead || state.won) {
-      // Атмосферный «простой» на стартовом экране
-      state.camX = state.hero.x;
-      state.shakeX = 0;
-      state.shakeY = 0;
-      return;
-    }
-
-    const hero = state.hero;
-
-    // --- Движение ---
-    const walkSpeed = hero.crouching ? 45 : 85;
-    let moveDir = 0;
-    if (state.input.left)  moveDir -= 1;
-    if (state.input.right) moveDir += 1;
-
-    if (moveDir !== 0) {
-      hero.dir = moveDir;
-      hero.x += moveDir * walkSpeed * dt;
-      hero.x = clamp(hero.x, START_X, state.goalX + 200);
-      state.distance += Math.abs(moveDir * walkSpeed * dt);
-    }
-
-    // --- Фонарь ---
-    if (hero.lampOn && state.lamp > 0) {
-      state.lamp = Math.max(0, state.lamp - 4 * dt);
-      if (state.lamp === 0) {
-        hero.lampOn = false;
-        const btnLampEl = document.getElementById('btnLamp');
-        if (btnLampEl) btnLampEl.classList.remove('is-on');
-      }
-    } else if (!hero.lampOn) {
-      state.lamp += (hero.crouching ? 2.0 : 0.2) * dt;
-      state.lamp = Math.min(100, state.lamp);
-    }
-
-    // --- Укрытие ---
-    let nearCover = false;
-    for (const r of state.rocks) {
-      if (Math.abs(r.x - hero.x) < r.w * 0.5 + 12) {
-        nearCover = true;
+  for (let i = 0; i < 48; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 10 + Math.random() * 130;
+    const x = Math.cos(angle) * dist;
+    const z = Math.sin(angle) * dist;
+
+    const bdx = x - (-150);
+    const bdz = z - (-150);
+    if (Math.hypot(bdx, bdz) < 28) continue;
+
+    let tooClose = false;
+    for (let k = 0; k < rockPositions.length; k++) {
+      const rp = rockPositions[k];
+      if (Math.hypot(rp.x - x, rp.z - z) < 11) {
+        tooClose = true;
         break;
       }
     }
+    if (tooClose) continue;
 
-    // --- Паника от гигантов ---
-    let maxExposure = 0;
-    let maxProximity = 0;
+    const size = 1.3 + Math.random() * 2.6;
+    const rock = new THREE.Mesh(rockGeos[i % 4], rockMat);
+    rock.position.set(x, terrainHeight(x, z) + size * 0.45, z);
+    rock.scale.setScalar(size);
+    rock.rotation.set(
+      Math.random() * 0.5,
+      Math.random() * Math.PI * 2,
+      Math.random() * 0.5
+    );
+    scene.add(rock);
+    rocks.push(rock);
+    rockPositions.push({ x: x, z: z, radius: size * 1.15 });
+  }
 
-    for (const g of state.giants) {
-      const dist = Math.abs(g.x - hero.x);
-      let exposure = 0;
+  /* ================================================================
+     МАЯК
+     ================================================================ */
+  const beaconPos = new THREE.Vector3(-150, 0, -150);
+  beaconPos.y = terrainHeight(beaconPos.x, beaconPos.z);
 
-      if (dist < g.proximityDist) {
-        const f = 1 - dist / g.proximityDist;
-        exposure += f * 0.90 * g.danger;
-        maxProximity = Math.max(maxProximity, f);
-      }
+  const beaconGroup = new THREE.Group();
+  beaconGroup.position.copy(beaconPos);
+  scene.add(beaconGroup);
 
-      if (dist < g.lookDist && hero.lampOn && state.lamp > 5) {
-        const giantDir = Math.sign(g.x - hero.x);
-        if (giantDir === hero.dir) {
-          const f = 1 - dist / g.lookDist;
-          exposure += f * 0.55;
-        }
-      }
+  const towerMat = new THREE.MeshStandardMaterial({
+    color: 0x2a3038,
+    roughness: 0.7,
+    metalness: 0.4
+  });
 
-      if (hero.crouching && !hero.lampOn && nearCover) {
-        exposure = 0;
-      }
+  const towerBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(3, 4, 4, 14),
+    towerMat
+  );
+  towerBase.position.y = 2;
+  beaconGroup.add(towerBase);
 
-      if (exposure > maxExposure) maxExposure = exposure;
+  const tower = new THREE.Mesh(
+    new THREE.CylinderGeometry(2, 3, 18, 14),
+    towerMat
+  );
+  tower.position.y = 13;
+  beaconGroup.add(tower);
+
+  const towerTop = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.4, 2.4, 3, 14),
+    towerMat
+  );
+  towerTop.position.y = 23.5;
+  beaconGroup.add(towerTop);
+
+  const beaconLight = new THREE.PointLight(0x88ffee, 4.5, 320, 1);
+  beaconLight.position.y = 25;
+  beaconGroup.add(beaconLight);
+
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0x9ffeee,
+    transparent: true,
+    opacity: 0.35,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const beamGeo = new THREE.CylinderGeometry(1.2, 4.0, 500, 18, 1, true);
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.y = 25 + 250;
+  beaconGroup.add(beam);
+
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: 0xbef5ee,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(2.4, 18, 14), glowMat);
+  glow.position.y = 25;
+  beaconGroup.add(glow);
+
+  /* ================================================================
+     ГИГАНТСКИЕ СООРУЖЕНИЯ
+     ================================================================ */
+  const megastructures = [];  // {position, group, height}
+  const animatables    = [];  // анимационные данные
+
+  const megaMat = new THREE.MeshStandardMaterial({
+    color: 0x0e1218,
+    roughness: 0.92,
+    metalness: 0.55,
+    flatShading: false
+  });
+
+  const megaMatDark = new THREE.MeshStandardMaterial({
+    color: 0x06080c,
+    roughness: 0.96,
+    metalness: 0.5,
+    flatShading: false
+  });
+
+  const redGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xff2a1a
+  });
+
+  /* ---- Монолит ---- */
+  function createMonolith(x, z, w, h, d) {
+    const group = new THREE.Group();
+    const y0 = terrainHeight(x, z);
+    group.position.set(x, y0, z);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), megaMat);
+    body.position.y = h / 2;
+    group.add(body);
+
+    const cap = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 1.16, h * 0.045, d * 1.16),
+      megaMatDark
+    );
+    cap.position.y = h;
+    group.add(cap);
+
+    for (let i = 0; i < 3; i++) {
+      const ridge = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.16, h * 0.88, d * 1.06),
+        megaMatDark
+      );
+      ridge.position.set((i - 1) * w * 0.32, h * 0.5, 0);
+      group.add(ridge);
     }
 
-    // --- Изменение паники ---
-    let panicDelta;
-    if (maxExposure > 0) {
-      panicDelta = maxExposure * 30 * dt;
-    } else {
-      if (hero.crouching && nearCover && !hero.lampOn) {
-        panicDelta = -32 * dt;
-      } else if (hero.crouching && nearCover) {
-        panicDelta = -14 * dt;
-      } else if (!hero.lampOn) {
-        panicDelta = -8 * dt;
-      } else {
-        panicDelta = -3 * dt;
-      }
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), redGlowMat);
+    dot.position.set(0, h + 3.5, 0);
+    group.add(dot);
+
+    const dotLight = new THREE.PointLight(0xff2a1a, 1.4, 80, 1);
+    dotLight.position.set(0, h + 3.5, 0);
+    group.add(dotLight);
+
+    scene.add(group);
+
+    megastructures.push({
+      position: new THREE.Vector3(x, y0 + h * 0.6, z),
+      group: group,
+      height: h
+    });
+
+    animatables.push({
+      type: 'monolith',
+      dot: dot,
+      dotLight: dotLight,
+      phase: Math.random() * Math.PI * 2
+    });
+
+    return group;
+  }
+
+  /* ---- Механический гигант ---- */
+  function createMechGiant(x, z, height) {
+    const group = new THREE.Group();
+    const y0 = terrainHeight(x, z);
+    group.position.set(x, y0, z);
+
+    const bodyH = height * 0.75;
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(height * 0.08, height * 0.14, bodyH, 18),
+      megaMat
+    );
+    body.position.y = bodyH / 2 + height * 0.12;
+    group.add(body);
+
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(height * 0.18, height * 0.22, height * 0.14, 14),
+      megaMatDark
+    );
+    base.position.y = height * 0.07;
+    group.add(base);
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(height * 0.11, 18, 14),
+      megaMatDark
+    );
+    head.position.y = height * 0.92;
+    group.add(head);
+
+    const rings = [];
+    const ringCount = 3;
+    for (let i = 0; i < ringCount; i++) {
+      const r = height * (0.14 + i * 0.055);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(r, height * 0.012, 8, 34),
+        megaMat
+      );
+      ring.position.y = height * (0.33 + i * 0.14);
+      ring.rotation.x = Math.PI / 2;
+      group.add(ring);
+
+      const ringLight = new THREE.PointLight(0xff2a1a, 0.55, r * 2.2, 1);
+      ringLight.position.copy(ring.position);
+      group.add(ringLight);
+
+      rings.push({
+        mesh: ring,
+        speed: 0.15 + i * 0.08,
+        axis: (i % 2 === 0) ? 'y' : 'x',
+        light: ringLight
+      });
     }
 
-    state.panic = clamp(state.panic + panicDelta, 0, 100);
+    const eye = new THREE.Mesh(
+      new THREE.SphereGeometry(height * 0.05, 14, 12),
+      redGlowMat
+    );
+    eye.position.y = height * 0.92;
+    group.add(eye);
 
-    // --- CSS-состояния ---
-    let panicLevel = 0;
-    if (state.panic > 85)      panicLevel = 3;
-    else if (state.panic > 55) panicLevel = 2;
-    else if (state.panic > 25) panicLevel = 1;
-    app.dataset.panic = String(panicLevel);
+    const eyeLight = new THREE.PointLight(0xff2a1a, 2.2, height * 0.8, 1);
+    eyeLight.position.y = height * 0.92;
+    group.add(eyeLight);
 
-    if (state.lamp < 20) app.dataset.lamp = 'low';
-    else                 delete app.dataset.lamp;
+    scene.add(group);
 
-    // --- HUD ---
-    const progressRaw = clamp((hero.x - START_X) / (state.goalX - START_X), 0, 1);
+    megastructures.push({
+      position: new THREE.Vector3(x, y0 + height * 0.72, z),
+      group: group,
+      height: height
+    });
 
-    const panicFill    = document.getElementById('panicFill');
-    const lampFill     = document.getElementById('lampFill');
-    const progressFill = document.getElementById('progressFill');
+    animatables.push({
+      type: 'mech',
+      rings: rings,
+      eye: eye,
+      eyeLight: eyeLight,
+      phase: Math.random() * Math.PI * 2
+    });
 
-    if (panicFill)    panicFill.style.width    = state.panic.toFixed(1) + '%';
-    if (lampFill)     lampFill.style.width     = state.lamp.toFixed(1)  + '%';
-    if (progressFill) progressFill.style.width = (progressRaw * 100).toFixed(1) + '%';
+    return group;
+  }
 
-    // --- Проверки ---
-    if (state.panic >= 100) {
-      triggerGameOver();
+  /* ---- Колоссальная статуя ---- */
+  function createStatue(x, z, height) {
+    const group = new THREE.Group();
+    const y0 = terrainHeight(x, z);
+    group.position.set(x, y0, z);
+
+    const legH = height * 0.35;
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(height * 0.09, height * 0.11, legH, 14),
+      megaMatDark
+    );
+    leg.position.y = legH / 2;
+    group.add(leg);
+
+    const torsoH = height * 0.35;
+    const torso = new THREE.Mesh(
+      new THREE.BoxGeometry(height * 0.16, torsoH, height * 0.12),
+      megaMat
+    );
+    torso.position.y = legH + torsoH / 2;
+    group.add(torso);
+
+    const shoulder = new THREE.Mesh(
+      new THREE.BoxGeometry(height * 0.28, height * 0.04, height * 0.14),
+      megaMatDark
+    );
+    shoulder.position.y = legH + torsoH;
+    group.add(shoulder);
+
+    for (let side = -1; side <= 1; side += 2) {
+      const arm = new THREE.Mesh(
+        new THREE.CylinderGeometry(height * 0.03, height * 0.035, height * 0.35, 10),
+        megaMat
+      );
+      arm.position.set(side * height * 0.16, legH + torsoH * 0.5, 0);
+      arm.rotation.z = side * 0.2;
+      group.add(arm);
+    }
+
+    const headMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(height * 0.07, height * 0.09, height * 0.07),
+      megaMat
+    );
+    headMesh.position.y = legH + torsoH + height * 0.06;
+    group.add(headMesh);
+
+    const spire = new THREE.Mesh(
+      new THREE.ConeGeometry(height * 0.03, height * 0.15, 10),
+      megaMatDark
+    );
+    spire.position.y = legH + torsoH + height * 0.15;
+    group.add(spire);
+
+    for (let side = -1; side <= 1; side += 2) {
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(height * 0.0085, 8, 6),
+        redGlowMat
+      );
+      eye.position.set(
+        side * height * 0.015,
+        legH + torsoH + height * 0.075,
+        height * 0.04
+      );
+      group.add(eye);
+    }
+
+    const eyeLight = new THREE.PointLight(0xff2a1a, 1.2, height * 0.55, 1);
+    eyeLight.position.set(0, legH + torsoH + height * 0.075, height * 0.04);
+    group.add(eyeLight);
+
+    scene.add(group);
+
+    megastructures.push({
+      position: new THREE.Vector3(x, y0 + height * 0.75, z),
+      group: group,
+      height: height
+    });
+
+    animatables.push({
+      type: 'statue',
+      eyeLight: eyeLight,
+      phase: Math.random() * Math.PI * 2
+    });
+
+    return group;
+  }
+
+  /* ---- Расстановка гигантов ---- */
+  createMonolith(80, -150, 20, 180, 20);
+  createMechGiant(-100, -180, 160);
+  createStatue(120, -250, 200);
+  createMonolith(-180, -80, 15, 140, 15);
+  createMechGiant(0, -300, 190);
+  createStatue(-50, 120, 160);
+  createMonolith(200, 50, 25, 220, 25);
+  createMechGiant(180, -400, 210);
+
+  /* ================================================================
+     ЧАСТИЦЫ ПЫЛИ
+     ================================================================ */
+  const PARTICLE_COUNT = 600;
+  const particlePositions = new Float32Array(PARTICLE_COUNT * 3);
+  const particleColors    = new Float32Array(PARTICLE_COUNT * 3);
+  const particleVelocities = [];
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const radius = Math.random() * 60;
+    particlePositions[i * 3]     = Math.cos(angle) * radius;
+    particlePositions[i * 3 + 1] = Math.random() * 25 + 1;
+    particlePositions[i * 3 + 2] = Math.sin(angle) * radius;
+
+    particleVelocities.push({
+      x: (Math.random() - 0.5) * 0.3,
+      y: (Math.random() - 0.5) * 0.15,
+      z: (Math.random() - 0.5) * 0.3
+    });
+
+    const b = 0.4 + Math.random() * 0.5;
+    particleColors[i * 3]     = b * 0.95;
+    particleColors[i * 3 + 1] = b * 0.88;
+    particleColors[i * 3 + 2] = b * 0.70;
+  }
+
+  const particleGeo = new THREE.BufferGeometry();
+  particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+  particleGeo.setAttribute('color',    new THREE.BufferAttribute(particleColors, 3));
+
+  const particleMat = new THREE.PointsMaterial({
+    size: 0.38,
+    sizeAttenuation: true,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+
+  const particles = new THREE.Points(particleGeo, particleMat);
+  scene.add(particles);
+
+  /* ================================================================
+     МОЛНИИ
+     ================================================================ */
+  const lightningLight = new THREE.DirectionalLight(0x88aaff, 0);
+  lightningLight.position.set(0, 400, 0);
+  scene.add(lightningLight);
+
+  let lightningTimer     = 3 + Math.random() * 5;
+  let lightningActive    = 0;
+  let lightningIntensity = 0;
+
+  /* ================================================================
+     АУДИО (Web Audio API)
+     ================================================================ */
+  const audio = {
+    ctx: null,
+    master: null,
+    drone: null,
+    drone2: null,
+    droneGain: null,
+    initialised: false
+  };
+
+  function initAudio() {
+    if (audio.initialised) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audio.ctx = new AC();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = 0.7;
+      audio.master.connect(audio.ctx.destination);
+
+      const osc1 = audio.ctx.createOscillator();
+      osc1.type = 'sine';
+      osc1.frequency.value = 38;
+
+      const osc2 = audio.ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.value = 57;
+
+      const droneGain = audio.ctx.createGain();
+      droneGain.gain.value = 0.13;
+
+      osc1.connect(droneGain);
+      osc2.connect(droneGain);
+      droneGain.connect(audio.master);
+
+      osc1.start();
+      osc2.start();
+
+      const lfo = audio.ctx.createOscillator();
+      lfo.frequency.value = 0.15;
+      const lfoGain = audio.ctx.createGain();
+      lfoGain.gain.value = 2.5;
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc1.frequency);
+      lfo.start();
+
+      audio.drone = osc1;
+      audio.drone2 = osc2;
+      audio.droneGain = droneGain;
+      audio.initialised = true;
+    } catch (e) {
+      /* игнорируем — аудио не критично */
+    }
+  }
+
+  function resumeAudio() {
+    if (audio.ctx && audio.ctx.state === 'suspended') {
+      audio.ctx.resume();
+    }
+  }
+
+  function playThunder() {
+    if (!audio.initialised) return;
+    const ctx = audio.ctx;
+    const now = ctx.currentTime;
+    const duration = 2.2;
+    const bufferSize = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / bufferSize;
+      const env = Math.pow(1 - t, 2.2);
+      const crackle = Math.random() < 0.02 ? (Math.random() - 0.5) * 0.5 : 0;
+      data[i] = ((Math.random() * 2 - 1) + crackle) * env;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 180;
+    filter.Q.value = 0.7;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.9, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(audio.master);
+    source.start(now);
+    source.stop(now + duration);
+  }
+
+  function playClick() {
+    if (!audio.initialised) return;
+    const ctx = audio.ctx;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.frequency.value = 1200;
+    osc.type = 'square';
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+
+    osc.connect(gain);
+    gain.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  function playHeartbeat(intensity) {
+    if (!audio.initialised) return;
+    const ctx = audio.ctx;
+    const now = ctx.currentTime;
+
+    for (let i = 0; i < 2; i++) {
+      const start = now + i * 0.14;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = 55 - i * 8;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(0.28 * intensity, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.18);
+
+      osc.connect(gain);
+      gain.connect(audio.master);
+      osc.start(start);
+      osc.stop(start + 0.22);
+    }
+  }
+
+  function playGiantRumble() {
+    if (!audio.initialised) return;
+    const ctx = audio.ctx;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(28, now);
+    osc.frequency.linearRampToValueAtTime(18, now + 2.5);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.8);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+
+    osc.connect(gain);
+    gain.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 2.6);
+  }
+
+  /* ================================================================
+     СОСТОЯНИЕ ИГРЫ
+     ================================================================ */
+  const state = {
+    running: false,
+    gameTime: 0,
+    panic: 0,
+    battery: 1.0,
+    flashlightOn: false,
+    hidden: false,
+    playerX: 0,
+    playerZ: 0,
+    yaw: 0,
+    pitch: 0,
+    cameraY: 1.7,
+    targetCameraY: 1.7,
+    bobPhase: 0,
+    bobAmount: 0,
+    movingForward: false,
+    movingBack: false,
+    playerMoved: 0,
+    walkingSpeed: 4.5,
+    crouchSpeed: 2.0,
+    hintShown: { flashlight: false, forward: false, hide: false },
+    heartbeatTimer: 0,
+    initialBeaconDist: Math.hypot(beaconPos.x, beaconPos.z)
+  };
+
+  /* ================================================================
+     СЕНСОРНОЕ УПРАВЛЕНИЕ — ОБЗОР
+     ================================================================ */
+  let lookTouchId = null;
+  let lookLastX   = 0;
+  let lookLastY   = 0;
+
+  const LOOK_SENSITIVITY = 0.0045;
+  const PITCH_MIN = -0.4;
+  const PITCH_MAX =  1.4;
+
+  lookZone.addEventListener('touchstart', function (e) {
+    if (lookTouchId !== null) return;
+    const t = e.changedTouches[0];
+    lookTouchId = t.identifier;
+    lookLastX = t.clientX;
+    lookLastY = t.clientY;
+    e.preventDefault();
+  }, { passive: false });
+
+  lookZone.addEventListener('touchmove', function (e) {
+    if (lookTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier !== lookTouchId) continue;
+      const dx = t.clientX - lookLastX;
+      const dy = t.clientY - lookLastY;
+      lookLastX = t.clientX;
+      lookLastY = t.clientY;
+
+      state.yaw -= dx * LOOK_SENSITIVITY;
+      state.pitch -= dy * LOOK_SENSITIVITY;
+
+      if (state.pitch < PITCH_MIN) state.pitch = PITCH_MIN;
+      if (state.pitch > PITCH_MAX) state.pitch = PITCH_MAX;
+
+      e.preventDefault();
       return;
     }
-    if (hero.x >= state.goalX - 30) {
-      triggerWin();
-      return;
-    }
+  }, { passive: false });
 
-    // --- Камера ---
-    state.camX = hero.x;
-
-    const targetZoom = lerp(1.0, 0.62, state.panic / 100);
-    state.zoom = lerp(state.zoom, targetZoom, 1 - Math.pow(0.001, dt));
-
-    const shakeAmp = (state.panic / 100) * 4;
-    state.shakeX = (Math.random() - 0.5) * shakeAmp;
-    state.shakeY = (Math.random() - 0.5) * shakeAmp;
-
-    // --- Онбординг ---
-    updateOnboarding();
-
-    // --- Звук ---
-    updateDrone(state.panic / 100);
-    updateRumble(maxProximity);
-
-    const bpm = lerp(58, 145, state.panic / 100);
-    const beatInterval = 60 / bpm;
-    const nowSec = state.time / 1000;
-    if (nowSec > state.nextBeat) {
-      const strength = 0.08 + (state.panic / 100) * 0.35;
-      triggerHeartbeat(strength);
-
-      // Виброотклик при сильном сердцебиении
-      if (state.panic > 75) {
-        vibrate([25, 20, 25]);
-      } else if (state.panic > 55) {
-        vibrate([15]);
+  lookZone.addEventListener('touchend', function (e) {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === lookTouchId) {
+        lookTouchId = null;
+        break;
       }
-
-      state.nextBeat = nowSec + beatInterval;
     }
-  }
+  }, { passive: false });
 
-  /* =========================================================
-     ОНБОРДИНГ
-     ========================================================= */
-  function updateOnboarding() {
-    const btnHide = document.getElementById('btnHide');
-    const btnLamp = document.getElementById('btnLamp');
-    const btnRight = document.getElementById('btnRight');
-    if (!btnHide || !btnLamp || !btnRight) return;
+  lookZone.addEventListener('touchcancel', function () {
+    lookTouchId = null;
+  });
 
-    // Подсказка «вправо» — пока игрок не сделал первые шаги
-    if (!state.hero.hasMoved) {
-      if (!btnRight.classList.contains('is-hint')) {
-        btnRight.classList.add('is-hint');
-      }
-    } else if (btnRight.classList.contains('is-hint')) {
-      btnRight.classList.remove('is-hint');
-    }
-
-    // Подсказка «скрыться» — при первом росте паники, пока не спрятался
-    if (!state.hero.hasHidden && state.panic > 15) {
-      state.hideHintActive = true;
-    }
-
-    if (state.hideHintActive && !state.hero.hasHidden) {
-      if (!btnHide.classList.contains('is-hint')) {
-        btnHide.classList.add('is-hint');
-        if (state.hero.lampOn) btnLamp.classList.add('is-hint');
-      } else if (state.hero.lampOn && !btnLamp.classList.contains('is-hint')) {
-        btnLamp.classList.add('is-hint');
-      } else if (!state.hero.lampOn && btnLamp.classList.contains('is-hint')) {
-        btnLamp.classList.remove('is-hint');
-      }
-    } else {
-      if (btnHide.classList.contains('is-hint')) btnHide.classList.remove('is-hint');
-      if (btnLamp.classList.contains('is-hint')) btnLamp.classList.remove('is-hint');
-    }
-  }
-
-  /* =========================================================
-     РЕНДЕР
-     ========================================================= */
-  function render() {
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-
-    ctx.save();
-    ctx.translate(state.shakeX, state.shakeY);
-
-    // Фон (не масштабируется)
-    drawSky();
-    drawGodRays();
-
-    const cx = W * 0.5;
-    const cy = H * 0.55;
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(state.zoom, state.zoom);
-    ctx.translate(-cx, -cy);
-
-    const groundY = H * 0.78;
-
-    // Дальний туман
-    drawFog(H * 0.22, groundY, 'rgba(30, 48, 68, 0.55)', 0.55);
-
-    // Слой 0
-    for (const g of state.giants) {
-      if (g.layer === 0) drawGiant(g, groundY);
-    }
-
-    // Средний туман
-    drawFog(H * 0.42, groundY, 'rgba(20, 36, 52, 0.60)', 0.55);
-
-    // Слой 1
-    for (const g of state.giants) {
-      if (g.layer === 1) drawGiant(g, groundY);
-    }
-
-    // Ближний туман
-    drawFog(H * 0.55, groundY, 'rgba(14, 24, 36, 0.55)', 0.50);
-
-    // Слой 2
-    for (const g of state.giants) {
-      if (g.layer === 2) drawGiant(g, groundY);
-    }
-
-    // Земля с рельефом
-    drawTerrain(groundY);
-
-    // Камни
-    for (const r of state.rocks) drawRock(r, groundY);
-
-    // Маяк
-    drawBeacon(groundY);
-
-    // Герой
-    drawHero(groundY);
-
-    // Пыль поверх мира
-    drawDust(groundY);
-
-    // Нижний туман (глубина)
-    const lf = ctx.createLinearGradient(0, groundY - 50, 0, H);
-    lf.addColorStop(0, 'rgba(10, 18, 28, 0)');
-    lf.addColorStop(1, 'rgba(10, 18, 28, 0.85)');
-    ctx.fillStyle = lf;
-    ctx.fillRect(0, groundY - 50, W, H + 120);
-
-    ctx.restore(); // zoom
-    ctx.restore(); // shake
-
-    drawBeaconIndicator();
-  }
-
-  /* =========================================================
-     УПРАВЛЕНИЕ ИГРОЙ
-     ========================================================= */
-  function resetGame() {
-    state.running = false;
-    state.dead = false;
-    state.won = false;
-    state.time = 0;
-    state.panic = 0;
-    state.lamp = 100;
-    state.distance = 0;
-    state.camX = START_X;
-    state.zoom = 1;
-    state.shakeX = 0;
-    state.shakeY = 0;
-    state.input.left = false;
-    state.input.right = false;
-    state.nextBeat = 0;
-    state.hideHintActive = false;
-
-    state.hero.x = START_X;
-    state.hero.crouching = false;
-    state.hero.lampOn = true;
-    state.hero.dir = 1;
-    state.hero.hasMoved = false;
-    state.hero.hasHidden = false;
-
-    app.dataset.panic = '0';
-    delete app.dataset.lamp;
-
-    generateTerrain();
-    generateWorld();
-    generateDust();
-
-    const panicFill    = document.getElementById('panicFill');
-    const lampFill     = document.getElementById('lampFill');
-    const progressFill = document.getElementById('progressFill');
-    if (panicFill)    panicFill.style.width    = '0%';
-    if (lampFill)     lampFill.style.width     = '100%';
-    if (progressFill) progressFill.style.width = '0%';
-
-    const btnLamp = document.getElementById('btnLamp');
-    const btnHide = document.getElementById('btnHide');
-    const btnRight = document.getElementById('btnRight');
-    if (btnLamp)  { btnLamp.classList.add('is-on');    btnLamp.classList.remove('is-hint'); }
-    if (btnHide)  { btnHide.classList.remove('is-on'); btnHide.classList.remove('is-hint'); }
-    if (btnRight) { btnRight.classList.remove('is-hint'); }
-  }
-
-  function startGame() {
-    if (state.running) return;
-
-    resetGame();
-
-    if (!state.audio) {
-      state.audio = createAudio();
-    } else {
-      const ac = state.audio.ac;
-      if (ac.state === 'suspended') ac.resume();
-      const t = ac.currentTime;
-      state.audio.master.gain.cancelScheduledValues(t);
-      state.audio.master.gain.setValueAtTime(0, t);
-      state.audio.master.gain.linearRampToValueAtTime(0.55, t + 1.5);
-    }
-
-    state.running = true;
-    state.lastT = performance.now();
-
-    const ss = document.getElementById('startScreen');
-    if (ss) {
-      ss.classList.add('is-hiding');
-      setTimeout(() => {
-        ss.hidden = true;
-        ss.classList.remove('is-hiding');
-      }, 400);
-    }
-
-    vibrate(20);
-  }
-
-  function triggerGameOver() {
-    state.dead = true;
-    state.running = false;
-
-    if (state.audio) {
-      const t = state.audio.ac.currentTime;
-      state.audio.master.gain.cancelScheduledValues(t);
-      state.audio.master.gain.setValueAtTime(state.audio.master.gain.value, t);
-      state.audio.master.gain.linearRampToValueAtTime(0, t + 1.2);
-    }
-
-    vibrate([60, 40, 120]);
-
-    const gos = document.getElementById('gameOverScreen');
-    const deadTitle = document.getElementById('deadTitle');
-    const deadText  = document.getElementById('deadText');
-    const deadStats = document.getElementById('deadStats');
-    const btnRestart = document.getElementById('btnRestart');
-
-    if (deadTitle)  deadTitle.textContent  = 'Паника';
-    if (deadText)   deadText.textContent   = 'Ты не выдержал их взгляда.';
-    if (deadStats)  deadStats.textContent  = 'Пройдено: ' + Math.round(state.distance) + ' м';
-    if (btnRestart) btnRestart.querySelector('span').textContent = 'ЗАНОВО';
-    if (gos) {
-      gos.dataset.result = 'lose';
-      gos.hidden = false;
-      gos.classList.remove('is-hiding');
-    }
-  }
-
-  function triggerWin() {
-    state.won = true;
-    state.running = false;
-
-    if (state.audio) {
-      const t = state.audio.ac.currentTime;
-      state.audio.master.gain.cancelScheduledValues(t);
-      state.audio.master.gain.setValueAtTime(state.audio.master.gain.value, t);
-      state.audio.master.gain.linearRampToValueAtTime(0, t + 1.5);
-    }
-
-    vibrate([20, 30, 20, 30, 40]);
-
-    const gos = document.getElementById('gameOverScreen');
-    const deadTitle = document.getElementById('deadTitle');
-    const deadText  = document.getElementById('deadText');
-    const deadStats = document.getElementById('deadStats');
-    const btnRestart = document.getElementById('btnRestart');
-
-    if (deadTitle)  deadTitle.textContent  = 'Спасение';
-    if (deadText)   deadText.textContent   = 'Ты дошёл до маяка.';
-    if (deadStats)  deadStats.textContent  = 'Паника: ' + Math.round(state.panic) + '%';
-    if (btnRestart) btnRestart.querySelector('span').textContent = 'ЗАНОВО';
-    if (gos) {
-      gos.dataset.result = 'win';
-      gos.hidden = false;
-      gos.classList.remove('is-hiding');
-    }
-  }
-
-  /* =========================================================
-     ГЛАВНЫЙ ЦИКЛ (работает всегда — живой фон на старте)
-     ========================================================= */
-  function loop(now) {
-    const dt = Math.min((now - state.lastT) / 1000, 0.05);
-    state.lastT = now;
-
-    update(dt);
-    render();
-
-    requestAnimationFrame(loop);
-  }
-
-  /* =========================================================
-     ВВОД
-     ========================================================= */
-  function bindHold(el, onDown, onUp) {
-    if (!el) return;
-
-    const down = (e) => {
+  /* ================================================================
+     КНОПКИ ДВИЖЕНИЯ (удержание)
+     ================================================================ */
+  function bindHoldButton(btn, onDown, onUp) {
+    btn.addEventListener('touchstart', function (e) {
       e.preventDefault();
-      el.classList.add('is-pressed');
-      if (onDown) onDown();
-    };
-    const up = (e) => {
-      if (e) e.preventDefault();
-      el.classList.remove('is-pressed');
-      el.classList.add('was-pressed');
-      setTimeout(() => el.classList.remove('was-pressed'), 200);
-      if (onUp) onUp();
-    };
+      btn.classList.add('is-on');
+      onDown();
+    }, { passive: false });
 
-    el.addEventListener('touchstart',  down, { passive: false });
-    el.addEventListener('touchend',    up,   { passive: false });
-    el.addEventListener('touchcancel', up,   { passive: false });
-    el.addEventListener('mousedown',   down);
-    el.addEventListener('mouseup',     up);
-    el.addEventListener('mouseleave',  up);
-  }
-
-  // Движение влево
-  bindHold(
-    document.getElementById('btnLeft'),
-    () => {
-      state.input.left = true;
-      vibrate(10);
-    },
-    () => { state.input.left = false; }
-  );
-
-  // Движение вправо + снятие онбординг-подсказки
-  bindHold(
-    document.getElementById('btnRight'),
-    () => {
-      state.input.right = true;
-      state.hero.hasMoved = true;
-      const btnR = document.getElementById('btnRight');
-      if (btnR) btnR.classList.remove('is-hint');
-      vibrate(10);
-    },
-    () => { state.input.right = false; }
-  );
-
-  // «Скрыться» (тумблер)
-  const btnHide = document.getElementById('btnHide');
-  bindHold(
-    btnHide,
-    () => {
-      state.hero.crouching = !state.hero.crouching;
-      btnHide.classList.toggle('is-on', state.hero.crouching);
-
-      playRustle();
-      vibrate(14);
-
-      if (state.hero.crouching) {
-        state.hero.hasHidden = true;
-        btnHide.classList.remove('is-hint');
-        const btnLamp = document.getElementById('btnLamp');
-        if (btnLamp) btnLamp.classList.remove('is-hint');
-      }
-    },
-    null
-  );
-
-  // Фонарь (тумблер)
-  const btnLamp = document.getElementById('btnLamp');
-  bindHold(
-    btnLamp,
-    () => {
-      if (state.lamp <= 0 && !state.hero.lampOn) return;
-      state.hero.lampOn = !state.hero.lampOn;
-      btnLamp.classList.toggle('is-on', state.hero.lampOn);
-      playClick();
-      vibrate(12);
-    },
-    null
-  );
-
-  // Клавиатура (отладка / десктоп)
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft'  || e.key === 'a' || e.key === 'A') state.input.left  = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-      state.input.right = true;
-      state.hero.hasMoved = true;
-      const btnR = document.getElementById('btnRight');
-      if (btnR) btnR.classList.remove('is-hint');
-    }
-    if (e.key === 'ArrowDown'  || e.key === 's' || e.key === 'S') {
-      if (!state.hero.crouching) {
-        state.hero.crouching = true;
-        btnHide && btnHide.classList.add('is-on');
-        playRustle();
-        state.hero.hasHidden = true;
-        btnHide && btnHide.classList.remove('is-hint');
-        btnLamp && btnLamp.classList.remove('is-hint');
-      }
-    }
-    if (e.key === ' ') {
+    btn.addEventListener('touchend', function (e) {
       e.preventDefault();
-      if (state.lamp > 0 || state.hero.lampOn) {
-        state.hero.lampOn = !state.hero.lampOn;
-        btnLamp && btnLamp.classList.toggle('is-on', state.hero.lampOn);
-        playClick();
-      }
-    }
-  });
+      btn.classList.remove('is-on');
+      onUp();
+    }, { passive: false });
 
-  window.addEventListener('keyup', (e) => {
-    if (e.key === 'ArrowLeft'  || e.key === 'a' || e.key === 'A') state.input.left  = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') state.input.right = false;
-    if (e.key === 'ArrowDown'  || e.key === 's' || e.key === 'S') {
-      state.hero.crouching = false;
-      btnHide && btnHide.classList.remove('is-on');
-    }
-  });
+    btn.addEventListener('touchcancel', function () {
+      btn.classList.remove('is-on');
+      onUp();
+    }, { passive: false });
 
-  // Кнопка старта
-  document.getElementById('btnStart').addEventListener('click', () => {
-    if (!state.audio) {
-      state.audio = createAudio();
-    } else if (state.audio.ac.state === 'suspended') {
-      state.audio.ac.resume();
-    }
-    startGame();
-  });
-
-  // Кнопка «Заново»
-  document.getElementById('btnRestart').addEventListener('click', () => {
-    const gos = document.getElementById('gameOverScreen');
-    if (!gos) return;
-    gos.classList.add('is-hiding');
-
-    vibrate(15);
-
-    setTimeout(() => {
-      gos.hidden = true;
-      gos.classList.remove('is-hiding');
-      startGame();
-    }, 350);
-  });
-
-  // Кнопка паузы (просто визуальный отклик + снятие звука)
-  const btnPause = document.getElementById('btnPause');
-  if (btnPause) {
-    btnPause.addEventListener('click', () => {
-      vibrate(12);
-      if (!state.audio) return;
-      const a = state.audio;
-      const t = a.ac.currentTime;
-      if (a.master.gain.value > 0.01) {
-        a.master.gain.cancelScheduledValues(t);
-        a.master.gain.setValueAtTime(a.master.gain.value, t);
-        a.master.gain.linearRampToValueAtTime(0, t + 0.3);
-      } else {
-        a.master.gain.cancelScheduledValues(t);
-        a.master.gain.setValueAtTime(0, t);
-        a.master.gain.linearRampToValueAtTime(0.55, t + 0.3);
-      }
+    btn.addEventListener('mousedown', function (e) {
+      e.preventDefault();
+      btn.classList.add('is-on');
+      onDown();
+    });
+    btn.addEventListener('mouseup', function () {
+      btn.classList.remove('is-on');
+      onUp();
+    });
+    btn.addEventListener('mouseleave', function () {
+      btn.classList.remove('is-on');
+      onUp();
     });
   }
 
-  // Запреты системных жестов
-  document.addEventListener('contextmenu', (e) => e.preventDefault());
-  document.addEventListener('gesturestart', (e) => e.preventDefault());
-  document.addEventListener('dblclick',    (e) => e.preventDefault());
+  bindHoldButton(
+    btnForward,
+    function () { state.movingForward = true; },
+    function () { state.movingForward = false; }
+  );
 
-  /* =========================================================
-     ИНИЦИАЛИЗАЦИЯ
-     ========================================================= */
-  resetGame();
-  state.lastT = performance.now();
-  requestAnimationFrame(loop);
+  bindHoldButton(
+    btnBack,
+    function () { state.movingBack = true; },
+    function () { state.movingBack = false; }
+  );
+
+  /* ================================================================
+     КНОПКА «СКРЫТЬСЯ»
+     ================================================================ */
+  function toggleHide() {
+    if (!state.running) return;
+    state.hidden = !state.hidden;
+    btnHide.classList.toggle('is-on', state.hidden);
+    if (state.hidden) {
+      state.targetCameraY = 0.75;
+      state.hintShown.hide = true;
+      btnHide.classList.remove('is-hint');
+    } else {
+      state.targetCameraY = 1.7;
+    }
+  }
+
+  btnHide.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    toggleHide();
+  }, { passive: false });
+
+  btnHide.addEventListener('click', function (e) {
+    e.preventDefault();
+    toggleHide();
+  });
+
+  /* ================================================================
+     КНОПКА «ФОНАРЬ»
+     ================================================================ */
+  function toggleFlashlight() {
+    if (!state.running) return;
+    if (state.battery <= 0.02 && !state.flashlightOn) return;
+    state.flashlightOn = !state.flashlightOn;
+    btnFlashlight.classList.toggle('is-on', state.flashlightOn);
+    btnFlashlight.classList.toggle('active', state.flashlightOn);
+    if (state.flashlightOn) {
+      state.hintShown.flashlight = true;
+      btnFlashlight.classList.remove('is-hint');
+    }
+    playClick();
+  }
+
+  btnFlashlight.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    toggleFlashlight();
+  }, { passive: false });
+
+  btnFlashlight.addEventListener('click', function (e) {
+    e.preventDefault();
+    toggleFlashlight();
+  });
+
+  /* ================================================================
+     СТАРТ / КОНЕЦ ИГРЫ
+     ================================================================ */
+  function startGame() {
+    state.running        = true;
+    state.gameTime       = 0;
+    state.panic          = 0;
+    state.battery        = 1.0;
+    state.flashlightOn   = false;
+    state.hidden         = false;
+    state.playerX        = 0;
+    state.playerZ        = 0;
+    state.yaw            = Math.atan2(-beaconPos.x, -beaconPos.z);
+    state.pitch          = 0;
+    state.cameraY        = 1.7;
+    state.targetCameraY  = 1.7;
+    state.bobPhase       = 0;
+    state.bobAmount      = 0;
+    state.movingForward  = false;
+    state.movingBack     = false;
+    state.playerMoved    = 0;
+    state.heartbeatTimer = 0;
+    state.hintShown      = { flashlight: false, forward: false, hide: false };
+
+    btnHide.classList.remove('is-on');
+    btnFlashlight.classList.remove('is-on', 'active', 'is-hint');
+    btnForward.classList.remove('is-on', 'is-hint');
+    btnBack.classList.remove('is-on');
+
+    btnFlashlight.classList.add('is-hint');
+
+    camera.position.set(0, 1.7, 0);
+    camera.fov = 75;
+    camera.updateProjectionMatrix();
+
+    const initialEuler = new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ');
+    camera.quaternion.setFromEuler(initialEuler);
+
+    flashlight.intensity = 0;
+
+    startScreen.classList.add('hidden');
+    endScreen.classList.add('hidden');
+    endScreen.classList.remove('win');
+
+    document.body.classList.remove('is-panic');
+    document.body.style.setProperty('--panic-level', '0');
+
+    initAudio();
+    resumeAudio();
+  }
+
+  function endGame(won) {
+    state.running = false;
+
+    endTitle.textContent    = won ? 'ТЫ ДОБРАЛСЯ' : 'ТЫ ПОГИБ';
+    endSubtitle.textContent = won ? 'МАЯК ПОЗАДИ ТЕБЯ' : 'ОНИ ТЕБЯ ЗАМЕТИЛИ';
+
+    const dist = Math.hypot(beaconPos.x - state.playerX, beaconPos.z - state.playerZ);
+    endStats.textContent = 'ДИСТАНЦИЯ ДО МАЯКА: ' + Math.round(dist) + ' М';
+
+    endScreen.classList.toggle('win', won);
+    endScreen.classList.remove('hidden');
+
+    document.body.classList.remove('is-panic');
+    document.body.style.setProperty('--panic-level', '0');
+
+    if (navigator.vibrate) {
+      if (won) navigator.vibrate([100, 50, 100]);
+      else navigator.vibrate([300]);
+    }
+  }
+
+  btnPlay.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    startGame();
+  }, { passive: false });
+
+  btnPlay.addEventListener('click', function (e) {
+    e.preventDefault();
+    startGame();
+  });
+
+  btnRestart.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    startGame();
+  }, { passive: false });
+
+  btnRestart.addEventListener('click', function (e) {
+    e.preventDefault();
+    startGame();
+  });
+
+  /* ================================================================
+     ОБНОВЛЕНИЕ HUD / ПОДСКАЗОК
+     ================================================================ */
+  function updateHUD(distToBeacon) {
+    const progress = Math.max(
+      0,
+      Math.min(1, 1 - distToBeacon / state.initialBeaconDist)
+    );
+    beaconFill.style.width = (progress * 100).toFixed(1) + '%';
+    beaconDist.textContent = Math.round(distToBeacon) + ' м';
+
+    const panicPct = Math.round(state.panic * 100);
+    panicFill.style.width  = panicPct + '%';
+    panicValue.textContent = panicPct + '%';
+
+    const battPct = Math.round(state.battery * 100);
+    batteryFill.style.width  = battPct + '%';
+    batteryValue.textContent = battPct + '%';
+
+    document.body.style.setProperty('--panic-level', state.panic.toFixed(3));
+    document.body.classList.toggle('is-panic', state.panic > 0.55);
+
+    if (state.panic > 0.75) {
+      panicValue.style.color = '#e8453a';
+    } else if (state.panic > 0.4) {
+      panicValue.style.color = '#c96058';
+    } else {
+      panicValue.style.color = '';
+    }
+
+    if (state.battery < 0.2) {
+      batteryValue.style.color = '#d1382d';
+    } else if (state.battery < 0.5) {
+      batteryValue.style.color = '#c98a3a';
+    } else {
+      batteryValue.style.color = '';
+    }
+  }
+
+  function updateHints(nearGiant) {
+    if (!state.hintShown.flashlight && !state.flashlightOn) {
+      btnFlashlight.classList.add('is-hint');
+    } else {
+      btnFlashlight.classList.remove('is-hint');
+    }
+
+    if (state.playerMoved < 5 && !state.hintShown.forward) {
+      btnForward.classList.add('is-hint');
+    } else {
+      btnForward.classList.remove('is-hint');
+      if (state.playerMoved >= 5) state.hintShown.forward = true;
+    }
+
+    if (nearGiant && !state.hidden && !state.hintShown.hide) {
+      btnHide.classList.add('is-hint');
+    } else {
+      btnHide.classList.remove('is-hint');
+    }
+  }
+
+  /* ================================================================
+     ОСНОВНОЕ ОБНОВЛЕНИЕ ИГРЫ
+     ================================================================ */
+  function update(dt) {
+    /* --- Движение --- */
+    const speed = state.hidden ? state.crouchSpeed : state.walkingSpeed;
+    const moveDir = (state.movingForward ? 1 : 0) - (state.movingBack ? 1 : 0);
+
+    if (moveDir !== 0) {
+      const forwardX = -Math.sin(state.yaw);
+      const forwardZ = -Math.cos(state.yaw);
+
+      let nx = state.playerX + forwardX * speed * dt * moveDir;
+      let nz = state.playerZ + forwardZ * speed * dt * moveDir;
+
+      /* Выталкивание из камней */
+      for (let i = 0; i < rockPositions.length; i++) {
+        const rp = rockPositions[i];
+        const dx = nx - rp.x;
+        const dz = nz - rp.z;
+        const d = Math.hypot(dx, dz);
+        const minD = rp.radius * 0.9;
+        if (d < minD && d > 0.0001) {
+          const push = (minD - d) / d;
+          nx += dx * push;
+          nz += dz * push;
+        }
+      }
+
+      /* Ограничение по границе мира */
+      const maxR = 420;
+      const rr = Math.hypot(nx, nz);
+      if (rr > maxR) {
+        nx = (nx / rr) * maxR;
+        nz = (nz / rr) * maxR;
+      }
+
+      state.playerX = nx;
+      state.playerZ = nz;
+      state.playerMoved += Math.abs(moveDir) * speed * dt;
+
+      state.bobPhase  += dt * speed * 2.8;
+      state.bobAmount  = Math.min(1, state.bobAmount + dt * 5);
+    } else {
+      state.bobAmount = Math.max(0, state.bobAmount - dt * 4);
+    }
+
+    /* --- Высота камеры по рельефу --- */
+    const tY = terrainHeight(state.playerX, state.playerZ);
+    state.targetCameraY = tY + (state.hidden ? 0.75 : 1.7);
+    state.cameraY += (state.targetCameraY - state.cameraY) * Math.min(1, dt * 8);
+
+    const bobOffset = Math.sin(state.bobPhase) * 0.06 * state.bobAmount;
+
+    camera.position.set(
+      state.playerX,
+      state.cameraY + bobOffset,
+      state.playerZ
+    );
+
+    /* --- Ориентация --- */
+    const euler = new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ');
+    camera.quaternion.setFromEuler(euler);
+
+    /* --- Проверка укрытия --- */
+    let nearRock = false;
+    for (let i = 0; i < rockPositions.length; i++) {
+      const rp = rockPositions[i];
+      const dx = rp.x - state.playerX;
+      const dz = rp.z - state.playerZ;
+      if (Math.hypot(dx, dz) < rp.radius + 2.8) {
+        nearRock = true;
+        break;
+      }
+    }
+    const effectivelyHidden = state.hidden && nearRock;
+
+    /* --- Проверка приближения к гигантам --- */
+    let nearGiant = false;
+    let closestGiantDist = Infinity;
+    for (let i = 0; i < megastructures.length; i++) {
+      const m = megastructures[i];
+      const dx = m.position.x - state.playerX;
+      const dz = m.position.z - state.playerZ;
+      const d = Math.hypot(dx, dz);
+      if (d < closestGiantDist) closestGiantDist = d;
+      if (d < 60) nearGiant = true;
+    }
+
+    /* --- Проверка взгляда на гиганта --- */
+    let lookingAtGiant = false;
+    if (state.pitch > 0.15) {
+      const camDir = new THREE.Vector3(0, 0, -1);
+      camDir.applyQuaternion(camera.quaternion);
+
+      for (let i = 0; i < megastructures.length; i++) {
+        const m = megastructures[i];
+        const toGiant = new THREE.Vector3().subVectors(m.position, camera.position);
+        const dist = toGiant.length();
+        if (dist > 650) continue;
+        toGiant.normalize();
+        const dot = camDir.dot(toGiant);
+        if (dot > 0.82) {
+          lookingAtGiant = true;
+          break;
+        }
+      }
+    }
+
+    /* --- Обновление паники --- */
+    let panicDelta = 0;
+
+    if (lookingAtGiant) {
+      panicDelta += 0.42;
+    }
+    if (nearGiant && !effectivelyHidden) {
+      panicDelta += 0.55 * (1 - Math.min(1, closestGiantDist / 60));
+    }
+    if (effectivelyHidden) {
+      panicDelta -= 0.55;
+    } else if (!lookingAtGiant && !nearGiant) {
+      panicDelta -= 0.12;
+    }
+    if (state.flashlightOn && !effectivelyHidden) {
+      panicDelta += 0.06;
+    }
+
+    state.panic = Math.max(0, Math.min(1, state.panic + panicDelta * dt));
+
+    /* --- Заряд батареи --- */
+    if (state.flashlightOn) {
+      state.battery = Math.max(0, state.battery - dt * 0.028);
+      if (state.battery <= 0) {
+        state.flashlightOn = false;
+        btnFlashlight.classList.remove('is-on', 'active');
+        playClick();
+      }
+    } else {
+      state.battery = Math.min(1, state.battery + dt * 0.045);
+    }
+
+    /* --- Фонарь --- */
+    if (state.flashlightOn) {
+      flashlight.intensity = 3.6 * state.battery;
+    } else {
+      flashlight.intensity = 0;
+    }
+
+    flashlight.position.copy(camera.position);
+    const flashDir = new THREE.Vector3(0, 0, -1);
+    flashDir.applyQuaternion(camera.quaternion);
+    flashlight.target.position
+      .copy(camera.position)
+      .addScaledVector(flashDir, 20);
+
+    /* --- Эффект FOV --- */
+    const targetFov = 75 + state.panic * 15;
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 3);
+    camera.updateProjectionMatrix();
+
+    /* --- Сердцебиение --- */
+    if (state.panic > 0.15) {
+      state.heartbeatTimer -= dt;
+      if (state.heartbeatTimer <= 0) {
+        const rate = 0.4 + (1 - state.panic) * 0.5;
+        state.heartbeatTimer = rate;
+        playHeartbeat(state.panic);
+        if (state.panic > 0.65 && navigator.vibrate) {
+          navigator.vibrate(30);
+        }
+      }
+    }
+
+    /* --- Победа --- */
+    const distToBeacon = Math.hypot(
+      beaconPos.x - state.playerX,
+      beaconPos.z - state.playerZ
+    );
+    if (distToBeacon < 15) {
+      endGame(true);
+      return;
+    }
+
+    /* --- Поражение --- */
+    if (state.panic >= 1) {
+      endGame(false);
+      return;
+    }
+
+    /* --- HUD и подсказки --- */
+    updateHUD(distToBeacon);
+    updateHints(nearGiant);
+  }
+
+  /* ================================================================
+     АНИМАЦИЯ МИРА
+     ================================================================ */
+  function animateWorld(dt) {
+    /* --- Гиганты --- */
+    for (let i = 0; i < animatables.length; i++) {
+      const a = animatables[i];
+      const t = state.gameTime + a.phase;
+
+      if (a.type === 'monolith') {
+        const pulse = 0.6 + Math.sin(t * 1.2) * 0.4;
+        a.dotLight.intensity = 1.4 * pulse;
+      } else if (a.type === 'mech') {
+        for (let j = 0; j < a.rings.length; j++) {
+          const ring = a.rings[j];
+          if (ring.axis === 'y') {
+            ring.mesh.rotation.z += ring.speed * dt;
+          } else {
+            ring.mesh.rotation.x += ring.speed * dt * 0.7;
+          }
+          const pulse = 0.55 + Math.sin(t * 0.9 + j) * 0.35;
+          ring.light.intensity = 0.6 * pulse;
+        }
+        const ep = 0.6 + Math.sin(t * 0.8) * 0.4;
+        a.eyeLight.intensity = 2.2 * ep;
+      } else if (a.type === 'statue') {
+        const pulse = 0.5 + Math.sin(t * 0.6) * 0.5;
+        a.eyeLight.intensity = 1.2 * pulse;
+      }
+    }
+
+    /* --- Частицы --- */
+    const pArr = particleGeo.attributes.position.array;
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const v = particleVelocities[i];
+      pArr[i * 3]     += v.x * dt;
+      pArr[i * 3 + 1] += v.y * dt;
+      pArr[i * 3 + 2] += v.z * dt;
+
+      if (pArr[i * 3 + 1] < 0.5)  pArr[i * 3 + 1] = 25;
+      if (pArr[i * 3 + 1] > 26)   pArr[i * 3 + 1] = 1;
+
+      const dx = pArr[i * 3]     - state.playerX;
+      const dz = pArr[i * 3 + 2] - state.playerZ;
+      const d  = Math.hypot(dx, dz);
+      if (d > 65) {
+        const angle = Math.random() * Math.PI * 2;
+        pArr[i * 3]     = state.playerX + Math.cos(angle) * 55;
+        pArr[i * 3 + 2] = state.playerZ + Math.sin(angle) * 55;
+      }
+    }
+    particleGeo.attributes.position.needsUpdate = true;
+
+    /* --- Маяк --- */
+    const beamPulse = 0.85 + Math.sin(state.gameTime * 0.6) * 0.15;
+    beamMat.opacity = 0.3 * beamPulse;
+    const s = 1 + Math.sin(state.gameTime * 1.2) * 0.08;
+    glow.scale.set(s, s, s);
+
+    /* --- Молнии --- */
+    lightningTimer -= dt;
+    if (lightningTimer <= 0 && lightningActive <= 0) {
+      lightningActive    = 0.15 + Math.random() * 0.2;
+      lightningIntensity = 3 + Math.random() * 2;
+      lightningTimer     = 4 + Math.random() * 8;
+
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 100 + Math.random() * 300;
+      lightningLight.position.set(
+        Math.cos(angle) * dist,
+        350,
+        Math.sin(angle) * dist
+      );
+
+      playThunder();
+
+      if (Math.random() < 0.35) {
+        playGiantRumble();
+        if (navigator.vibrate) navigator.vibrate(80);
+      }
+    }
+
+    if (lightningActive > 0) {
+      lightningActive -= dt;
+      const flicker = Math.random() < 0.5 ? 1 : 0.3;
+      lightningLight.intensity = lightningIntensity * flicker;
+    } else {
+      lightningLight.intensity = 0;
+    }
+  }
+
+  /* ================================================================
+     РЕНДЕР-ЦИКЛ
+     ================================================================ */
+  const clock = new THREE.Clock();
+
+  function render() {
+    requestAnimationFrame(render);
+
+    const dt = Math.min(0.05, clock.getDelta());
+    state.gameTime += dt;
+
+    if (state.running) {
+      update(dt);
+    }
+
+    animateWorld(dt);
+
+    renderer.render(scene, camera);
+  }
+
+  /* ================================================================
+     РЕСАЙЗ
+     ================================================================ */
+  function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  window.addEventListener('resize', onResize);
+
+  window.addEventListener('orientationchange', function () {
+    setTimeout(onResize, 200);
+  });
+
+  /* ================================================================
+     НАЧАЛЬНАЯ ИНИЦИАЛИЗАЦИЯ
+     ================================================================ */
+  state.yaw   = Math.atan2(-beaconPos.x, -beaconPos.z);
+  state.pitch = 0.08;
+
+  const startEuler = new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ');
+  camera.quaternion.setFromEuler(startEuler);
+
+  render();
 
 })();
