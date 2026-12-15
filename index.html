@@ -14,94 +14,199 @@
 <body>
   <div id="app" class="app">
 
-    <!-- ===== ИГРОВОЙ ЭКРАН ===== -->
+    <!-- ================================================
+         ИГРОВОЙ ЭКРАН
+         ================================================ -->
     <canvas id="game" class="game-canvas"></canvas>
-
-    <!-- Виньетка / атмосферный слой поверх канваса -->
     <div class="vignette" aria-hidden="true"></div>
 
-    <!-- ===== HUD СВЕРХУ ===== -->
+    <!-- ================================================
+         HUD (компактный, сверху)
+         ================================================ -->
     <header id="hud" class="hud" aria-hidden="false">
 
-      <div class="hud-row">
-        <span class="hud-label">ПАНИКА</span>
-        <div class="bar bar-panic" role="progressbar" aria-label="Шкала паники"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-          <div id="panicFill" class="bar-fill"></div>
-          <div class="bar-ticks" aria-hidden="true"></div>
+      <!-- Ряд 1: прогресс до маяка + пауза -->
+      <div class="hud-row hud-row-top">
+
+        <div class="progress" aria-label="Прогресс до маяка">
+          <div class="progress-icon" aria-hidden="true">
+            <!-- Иконка маяка -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21h6"/>
+              <path d="M10 21l1-8h2l1 8"/>
+              <path d="M9 13h6"/>
+              <path d="M8 13l1-6h6l1 6"/>
+              <path d="M12 7V4"/>
+              <path d="M10 4h4"/>
+              <path d="M4 9l4 1"/>
+              <path d="M20 9l-4 1"/>
+            </svg>
+          </div>
+
+          <div class="progress-track">
+            <div id="progressFill" class="progress-fill"></div>
+            <div class="progress-marker" aria-hidden="true"></div>
+          </div>
         </div>
+
+        <button id="btnPause" class="hud-btn" type="button"
+                aria-label="Пауза и звук">
+          <!-- Иконка паузы -->
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="7"  y="5" width="3" height="14" rx="1"/>
+            <rect x="14" y="5" width="3" height="14" rx="1"/>
+          </svg>
+        </button>
+
       </div>
 
-      <div class="hud-row">
-        <span class="hud-label">ФОНАРЬ</span>
-        <div class="bar bar-lamp" role="progressbar" aria-label="Заряд фонаря"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-          <div id="lampFill" class="bar-fill"></div>
+      <!-- Ряд 2: паника и фонарь -->
+      <div class="hud-row hud-row-status">
+
+        <div class="stat stat-panic" role="progressbar"
+             aria-label="Шкала паники"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="stat-icon" aria-hidden="true">
+            <!-- Сердце с пульсом -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.8 5.6a5.2 5.2 0 0 0-7.4 0L12 7l-1.4-1.4a5.2 5.2 0 0 0-7.4 7.4L12 21l8.8-8a5.2 5.2 0 0 0 0-7.4z"/>
+              <path d="M3 12h4l1.5-3 3 6 1.5-3h4"/>
+            </svg>
+          </div>
+          <div class="stat-track">
+            <div id="panicFill" class="stat-fill stat-fill-panic"></div>
+          </div>
         </div>
+
+        <div class="stat stat-lamp" role="progressbar"
+             aria-label="Заряд фонаря"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <div class="stat-icon" aria-hidden="true">
+            <!-- Луч фонаря -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 3l7 3-7 3z"/>
+              <path d="M14 6H4v3h10"/>
+              <path d="M4 4.5v6"/>
+              <path d="M6 9v4l3 4v2h4v-8"/>
+            </svg>
+          </div>
+          <div class="stat-track">
+            <div id="lampFill" class="stat-fill stat-fill-lamp"></div>
+          </div>
+        </div>
+
       </div>
 
     </header>
 
-    <!-- ===== СЕНСОРНОЕ УПРАВЛЕНИЕ СНИЗУ ===== -->
+    <!-- ================================================
+         СЕНСОРНОЕ УПРАВЛЕНИЕ (снизу, под большие пальцы)
+         ================================================ -->
     <nav id="controls" class="controls" aria-label="Управление">
 
-      <div class="controls-side controls-left">
+      <div class="controls-cluster controls-left">
+
         <button id="btnLeft" class="pad pad-move" type="button"
                 aria-label="Идти влево">
-          <span class="pad-glyph">◀</span>
+          <span class="pad-hint" aria-hidden="true"></span>
+          <span class="pad-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 6l-6 6 6 6"/>
+            </svg>
+          </span>
+          <span class="pad-caption">влево</span>
         </button>
+
         <button id="btnRight" class="pad pad-move" type="button"
                 aria-label="Идти вправо">
-          <span class="pad-glyph">▶</span>
+          <span class="pad-hint" aria-hidden="true"></span>
+          <span class="pad-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 6l6 6-6 6"/>
+            </svg>
+          </span>
+          <span class="pad-caption">вправо</span>
         </button>
+
       </div>
 
-      <div class="controls-side controls-right">
-        <button id="btnHide" class="pad pad-hide" type="button"
-                aria-label="Скрыться / присесть">
-          <span class="pad-glyph">▼</span>
-          <span class="pad-caption">СКРЫТЬСЯ</span>
+      <div class="controls-cluster controls-right">
+
+        <button id="btnHide" class="pad pad-action pad-hide" type="button"
+                aria-label="Скрыться">
+          <span class="pad-hint" aria-hidden="true"></span>
+          <span class="pad-icon" aria-hidden="true">
+            <!-- Глаз с перечёркиванием -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3l18 18"/>
+              <path d="M10.6 6.3A10.4 10.4 0 0 1 12 6c5 0 9 4 10 6a12 12 0 0 1-3.1 3.6"/>
+              <path d="M6.6 6.7A12 12 0 0 0 2 12c1 2 4 5.7 8.4 5.9"/>
+              <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>
+            </svg>
+          </span>
+          <span class="pad-caption">скрыться</span>
         </button>
-        <button id="btnLamp" class="pad pad-lamp" type="button"
+
+        <button id="btnLamp" class="pad pad-action pad-lamp is-on" type="button"
                 aria-label="Фонарь">
-          <span class="pad-glyph">✦</span>
-          <span class="pad-caption">ФОНАРЬ</span>
+          <span class="pad-hint" aria-hidden="true"></span>
+          <span class="pad-icon" aria-hidden="true">
+            <!-- Фонарик -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 3h6l1 3H8z"/>
+              <path d="M9 6v3l-2 3v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8l-2-3V6"/>
+              <path d="M10 14h4"/>
+            </svg>
+          </span>
+          <span class="pad-caption">фонарь</span>
         </button>
+
       </div>
 
     </nav>
 
-    <!-- ===== ЭКРАН СТАРТА ===== -->
+    <!-- ================================================
+         СТАРТОВЫЙ ЭКРАН (прозрачный поверх живого Canvas)
+         ================================================ -->
     <section id="startScreen" class="overlay overlay-start">
-      <div class="overlay-inner">
-        <h1 class="title">МЕГАЛОФОБИЯ</h1>
-        <p class="subtitle">они смотрят сверху</p>
 
-        <ul class="hints">
-          <li>◀ ▶ — идти</li>
-          <li>▼ — присесть и спрятаться</li>
-          <li>✦ — фонарь</li>
-          <li>не смотри на них слишком долго</li>
-        </ul>
+      <div class="start-inner">
 
-        <button id="btnStart" class="btn-primary" type="button">
-          НАЧАТЬ СПУСК
+        <h1 class="title">Мегалофобия</h1>
+        <p class="subtitle">они всегда выше тебя</p>
+
+        <button id="btnStart" class="btn-primary btn-start" type="button">
+          <span class="btn-start-label">ИГРАТЬ</span>
         </button>
-        <p class="micro">нажми, чтобы включить звук</p>
+
       </div>
+
     </section>
 
-    <!-- ===== ЭКРАН ПОРАЖЕНИЯ ===== -->
-    <section id="gameOverScreen" class="overlay overlay-dead" hidden>
-      <div class="overlay-inner">
-        <h2 class="dead-title">ПАНИКА</h2>
-        <p class="dead-text">Ты не выдержал их взгляда.</p>
-        <p id="deadStats" class="dead-stats"></p>
+    <!-- ================================================
+         ЭКРАН ПОРАЖЕНИЯ / ПОБЕДЫ
+         ================================================ -->
+    <section id="gameOverScreen" class="overlay overlay-end" hidden>
 
-        <button id="btnRestart" class="btn-primary" type="button">
-          ПОПРОБОВАТЬ СНОВА
+      <div class="end-inner">
+
+        <h2 class="dead-title" id="deadTitle">Паника</h2>
+        <p  class="dead-text"  id="deadText">Ты не выдержал их взгляда.</p>
+        <p  class="dead-stats" id="deadStats"></p>
+
+        <button id="btnRestart" class="btn-primary btn-restart" type="button">
+          <span>ЗАНОВО</span>
         </button>
+
       </div>
+
     </section>
 
   </div>

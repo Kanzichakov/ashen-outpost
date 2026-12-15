@@ -13,6 +13,20 @@
     return x - Math.floor(x);
   };
 
+  const vibrate = (pattern) => {
+    if (typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(pattern); } catch (e) {}
+    }
+  };
+
+  /* =========================================================
+     КОНСТАНТЫ
+     ========================================================= */
+  const TERRAIN_STEP   = 40;
+  const START_X        = 60;
+  const GOAL_X         = 3000;
+  const DUST_COUNT     = 60;
+
   /* =========================================================
      CANVAS
      ========================================================= */
@@ -36,7 +50,7 @@
   resize();
 
   /* =========================================================
-     СОСТОЯНИЕ ИГРЫ
+     СОСТОЯНИЕ
      ========================================================= */
   const state = {
     running: false,
@@ -46,19 +60,24 @@
     lastT: 0,
 
     hero: {
-      x: 60,
+      x: START_X,
       crouching: false,
       lampOn: true,
       dir: 1,
+      hasMoved: false,
+      hasHidden: false,
     },
 
-    goalX: 3000,
+    goalX: GOAL_X,
 
     panic: 0,
     lamp: 100,
     distance: 0,
+    displayPanic: 0,
+    displayLamp: 100,
+    displayProgress: 0,
 
-    camX: 0,
+    camX: START_X,
     zoom: 1,
     shakeX: 0,
     shakeY: 0,
@@ -67,13 +86,16 @@
 
     giants: [],
     rocks: [],
+    terrainHeights: [],
+    dustParticles: [],
 
     audio: null,
     nextBeat: 0,
+    hideHintActive: false,
   };
 
   /* =========================================================
-     ЗВУК (Web Audio API, без файлов)
+     ЗВУК (Web Audio API)
      ========================================================= */
   function createAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -85,7 +107,7 @@
     master.gain.value = 0;
     master.connect(ac.destination);
 
-    // Глубокий саб-бас гул (два осциллятора для биений)
+    // --- Базовый саб-бас гул ---
     const osc1 = ac.createOscillator();
     osc1.type = 'sine';
     osc1.frequency.value = 38;
@@ -95,7 +117,7 @@
     osc2.frequency.value = 41;
 
     const g1 = ac.createGain();
-    g1.gain.value = 0.35;
+    g1.gain.value = 0.32;
     const g2 = ac.createGain();
     g2.gain.value = 0.18;
 
@@ -111,26 +133,50 @@
     g2.connect(lp);
     lp.connect(master);
 
-    // Сердцебиение (переиспользуемый осциллятор)
+    // --- Отдельный гул от гигантов ---
+    const rumble = ac.createOscillator();
+    rumble.type = 'sine';
+    rumble.frequency.value = 29;
+    const rumbleGain = ac.createGain();
+    rumbleGain.gain.value = 0;
+    const rumbleFilter = ac.createBiquadFilter();
+    rumbleFilter.type = 'lowpass';
+    rumbleFilter.frequency.value = 75;
+    rumble.connect(rumbleFilter);
+    rumbleFilter.connect(rumbleGain);
+    rumbleGain.connect(master);
+
+    // --- Сердцебиение ---
     const hbOsc = ac.createOscillator();
     hbOsc.type = 'sine';
-    hbOsc.frequency.value = 55;
+    hbOsc.frequency.value = 52;
     const hbGain = ac.createGain();
     hbGain.gain.value = 0;
     hbOsc.connect(hbGain);
     hbGain.connect(master);
 
+    // --- Шумовой буфер (для шороха) ---
+    const noiseBuffer = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const nd = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+
     osc1.start();
     osc2.start();
+    rumble.start();
     hbOsc.start();
 
-    // Плавное появление звука
     master.gain.setValueAtTime(0, ac.currentTime);
     master.gain.linearRampToValueAtTime(0.55, ac.currentTime + 2.0);
 
     if (ac.state === 'suspended') ac.resume();
 
-    return { ac, master, g1, g2, lp, hbOsc, hbGain };
+    return {
+      ac, master,
+      g1, g2, lp,
+      rumble, rumbleGain, rumbleFilter,
+      hbOsc, hbGain,
+      noiseBuffer,
+    };
   }
 
   function triggerHeartbeat(strength) {
@@ -149,30 +195,101 @@
     g.exponentialRampToValueAtTime(0.001, t + 0.34);
   }
 
+  function playClick() {
+    const a = state.audio;
+    if (!a) return;
+    const t = a.ac.currentTime;
+    const osc = a.ac.createOscillator();
+    const g = a.ac.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1900, t);
+    osc.frequency.exponentialRampToValueAtTime(600, t + 0.025);
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    osc.connect(g);
+    g.connect(a.master);
+    osc.start(t);
+    osc.stop(t + 0.06);
+  }
+
+  function playRustle() {
+    const a = state.audio;
+    if (!a) return;
+    const t = a.ac.currentTime;
+    const src = a.ac.createBufferSource();
+    src.buffer = a.noiseBuffer;
+    src.loop = false;
+    const filter = a.ac.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 380;
+    filter.Q.value = 0.7;
+    const g = a.ac.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.20, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(a.master);
+    src.start(t);
+    src.stop(t + 0.28);
+  }
+
   function updateDrone(panic01) {
     const a = state.audio;
     if (!a) return;
     const t = a.ac.currentTime;
-    a.g1.gain.setTargetAtTime(lerp(0.30, 0.78, panic01), t, 0.4);
-    a.g2.gain.setTargetAtTime(lerp(0.15, 0.48, panic01), t, 0.4);
-    a.lp.frequency.setTargetAtTime(lerp(90, 175, panic01), t, 0.4);
+    a.g1.gain.setTargetAtTime(lerp(0.28, 0.75, panic01), t, 0.4);
+    a.g2.gain.setTargetAtTime(lerp(0.14, 0.44, panic01), t, 0.4);
+    a.lp.frequency.setTargetAtTime(lerp(85, 170, panic01), t, 0.4);
+  }
+
+  function updateRumble(proximity01) {
+    const a = state.audio;
+    if (!a) return;
+    const t = a.ac.currentTime;
+    a.rumbleGain.gain.setTargetAtTime(proximity01 * 0.55, t, 0.35);
+    a.rumbleFilter.frequency.setTargetAtTime(60 + proximity01 * 40, t, 0.4);
   }
 
   /* =========================================================
      ГЕНЕРАЦИЯ МИРА
      ========================================================= */
+  function generateTerrain() {
+    state.terrainHeights = [];
+    const count = Math.ceil((state.goalX + 600) / TERRAIN_STEP) + 4;
+    for (let i = 0; i < count; i++) {
+      const h =
+        Math.sin(i * 0.28) * 14 +
+        Math.sin(i * 0.71) * 9 +
+        (seededRand(i * 3.17) - 0.5) * 7;
+      state.terrainHeights.push(h);
+    }
+  }
+
+  function terrainHeightAt(x) {
+    const arr = state.terrainHeights;
+    if (arr.length === 0) return 0;
+    const idx = x / TERRAIN_STEP;
+    const i0 = Math.floor(idx);
+    const i1 = i0 + 1;
+    if (i0 < 0) return arr[0];
+    if (i0 >= arr.length - 1) return arr[arr.length - 1];
+    const t = idx - i0;
+    return lerp(arr[i0], arr[i1], t);
+  }
+
   function generateWorld() {
     state.giants = [];
     state.rocks  = [];
 
     const len = state.goalX + 400;
 
-    // Далёкие левиафаны (слой 0)
+    // Дальние левиафаны
     for (let i = 0; i < 7; i++) {
       state.giants.push({
         layer: 0,
         x: rand(200, len - 200),
-        baseW: rand(200, 380),
+        baseW: rand(220, 400),
         baseH: rand(340, 720),
         type: 'leviathan',
         phase: rand(0, Math.PI * 2),
@@ -182,12 +299,12 @@
       });
     }
 
-    // Колоссальные статуи (слой 1)
+    // Колоссальные статуи
     for (let i = 0; i < 9; i++) {
       state.giants.push({
         layer: 1,
         x: rand(300, len - 300),
-        baseW: rand(150, 280),
+        baseW: rand(160, 280),
         baseH: rand(440, 860),
         type: 'statue',
         seed: Math.random() * 1000,
@@ -197,12 +314,12 @@
       });
     }
 
-    // Ржавые мегаконструкции (слой 2)
+    // Ржавые мегаконструкции
     for (let i = 0; i < 8; i++) {
       state.giants.push({
         layer: 2,
         x: rand(250, len - 250),
-        baseW: rand(190, 340),
+        baseW: rand(200, 340),
         baseH: rand(380, 780),
         type: 'structure',
         seed: Math.random() * 1000,
@@ -212,13 +329,26 @@
       });
     }
 
+    // Гарантированный дальний левиафан для оживления старта
+    state.giants.push({
+      layer: 0,
+      x: 340,
+      baseW: 320,
+      baseH: 600,
+      type: 'leviathan',
+      phase: 1.2,
+      danger: 0.55,
+      lookDist: 700,
+      proximityDist: 520,
+    });
+
     state.giants.sort((a, b) => a.x - b.x);
 
     // Камни-укрытия
     for (let i = 0; i < 42; i++) {
       state.rocks.push({
         x: rand(150, len - 150),
-        w: rand(32, 72),
+        w: rand(34, 74),
         h: rand(28, 58),
         seed: Math.random() * 1000,
       });
@@ -228,28 +358,89 @@
       .sort((a, b) => a.x - b.x);
   }
 
+  function generateDust() {
+    state.dustParticles = [];
+    for (let i = 0; i < DUST_COUNT; i++) {
+      state.dustParticles.push({
+        x: Math.random() * 4000,
+        y: Math.random(),
+        vx: rand(-8, 8),
+        vy: rand(-3, 3),
+        size: rand(0.6, 2.2),
+        alpha: rand(0.08, 0.34),
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function updateDust(dt) {
+    for (const p of state.dustParticles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt * 0.02;
+      p.phase += dt * 1.2;
+      if (p.y < 0) p.y += 1;
+      if (p.y > 1) p.y -= 1;
+    }
+  }
+
   /* =========================================================
      ОТРИСОВКА: НЕБО
      ========================================================= */
   function drawSky() {
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0.00, '#0b1420');
-    g.addColorStop(0.45, '#12202e');
-    g.addColorStop(0.75, '#1a2836');
+    g.addColorStop(0.40, '#132232');
+    g.addColorStop(0.72, '#1a2a3a');
     g.addColorStop(1.00, '#0a121c');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // Редкие тусклые «звёзды»
+    // Тусклые «звёзды»
     ctx.save();
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 44; i++) {
       const sx = seededRand(i * 3.13) * W;
       const sy = seededRand(i * 7.71) * H * 0.55;
-      const a  = 0.12 + seededRand(i * 5.31) * 0.22;
+      const a  = 0.10 + seededRand(i * 5.31) * 0.20;
       ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(state.time * 0.001 + i));
       ctx.fillStyle = '#9fb4cc';
       ctx.fillRect(sx, sy, 1.5, 1.5);
     }
+    ctx.restore();
+  }
+
+  /* =========================================================
+     ОТРИСОВКА: GOD RAYS (диагональные лучи света)
+     ========================================================= */
+  function drawGodRays() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    const t = state.time * 0.00008;
+    const rays = 6;
+
+    for (let i = 0; i < rays; i++) {
+      const baseX = (i / rays) * (W + 200) - 100;
+      const sway  = Math.sin(t + i * 1.7) * 30;
+      const x = baseX + sway;
+      const w = 90 + Math.sin(t * 0.7 + i * 2.3) * 34;
+      const tilt = 0.18 + Math.sin(t * 0.4 + i) * 0.05;
+      const intensity = 0.06 + Math.abs(Math.sin(t + i * 0.9)) * 0.05;
+
+      const grad = ctx.createLinearGradient(x, 0, x + w * tilt * 3, H);
+      grad.addColorStop(0.0, `rgba(190, 215, 235, ${intensity})`);
+      grad.addColorStop(0.4, `rgba(170, 195, 220, ${intensity * 0.4})`);
+      grad.addColorStop(1.0, 'rgba(150, 180, 210, 0)');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(x - w * 0.35, 0);
+      ctx.lineTo(x + w * 0.35, 0);
+      ctx.lineTo(x + w * 1.2 + w * tilt * 3, H);
+      ctx.lineTo(x - w * 1.2 + w * tilt * 3, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 
@@ -260,7 +451,7 @@
     ctx.save();
     ctx.globalAlpha = alpha;
     const g = ctx.createLinearGradient(0, topY, 0, baseY);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0, 'rgba(0, 0, 0, 0)');
     g.addColorStop(1, color);
     ctx.fillStyle = g;
     ctx.fillRect(0, topY, W, baseY - topY);
@@ -268,119 +459,110 @@
   }
 
   /* =========================================================
-     ОТРИСОВКА: ЗЕМЛЯ
-     ========================================================= */
-  function drawGround(groundY) {
-    const g = ctx.createLinearGradient(0, groundY, 0, H);
-    g.addColorStop(0, '#0c1520');
-    g.addColorStop(1, '#050a10');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, groundY, W, H);
-
-    ctx.strokeStyle = 'rgba(120, 140, 165, 0.06)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 8; i++) {
-      const y = groundY + 10 + i * 24;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
-    }
-  }
-
-  /* =========================================================
-     ОТРИСОВКА: ГИГАНТ
+     ОТРИСОВКА: ГИГАНТ (с контровым светом)
      ========================================================= */
   function drawGiant(g, groundY) {
     const par = [0.15, 0.35, 0.62][g.layer];
     const screenX = (g.x - state.camX) * par + W * 0.5;
+    const baseY = groundY + terrainHeightAt(g.x) * par * 0.8;
 
     const drawH = g.baseH * (0.85 + 0.15 * par);
     const drawW = g.baseW * (0.70 + 0.30 * par);
 
-    if (screenX + drawW < -120 || screenX - drawW > W + 120) return;
+    if (screenX + drawW < -180 || screenX - drawW > W + 180) return;
 
-    const layerAlpha = [0.28, 0.55, 0.78][g.layer];
-    const layerColor = ['#0a141e', '#0d1824', '#0a1018'][g.layer];
+    const layerAlpha = [0.28, 0.55, 0.80][g.layer];
+    const fillColor  = ['#0a141e', '#0c1622', '#080f18'][g.layer];
+    const rimColor   = [
+      'rgba(90, 130, 170, 0.38)',
+      'rgba(130, 170, 210, 0.58)',
+      'rgba(160, 200, 235, 0.72)',
+    ][g.layer];
 
     ctx.save();
     ctx.globalAlpha = layerAlpha;
-    ctx.fillStyle = layerColor;
+    ctx.fillStyle = fillColor;
+
+    // Контровой свет — тонкий штрих по контуру
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 1.4 + par * 1.8;
+    ctx.lineJoin = 'round';
 
     if (g.type === 'leviathan') {
       const bob = Math.sin(state.time * 0.0004 + g.phase) * 8;
 
       ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.5, groundY);
+      ctx.moveTo(screenX - drawW * 0.5, baseY);
       ctx.bezierCurveTo(
-        screenX - drawW * 0.35, groundY - drawH * 0.55 + bob,
-        screenX - drawW * 0.10, groundY - drawH * 0.88 + bob,
-        screenX,                groundY - drawH * 0.92 + bob
+        screenX - drawW * 0.35, baseY - drawH * 0.55 + bob,
+        screenX - drawW * 0.10, baseY - drawH * 0.88 + bob,
+        screenX,                baseY - drawH * 0.92 + bob
       );
       ctx.bezierCurveTo(
-        screenX + drawW * 0.10, groundY - drawH * 0.88 + bob,
-        screenX + drawW * 0.35, groundY - drawH * 0.55 + bob,
-        screenX + drawW * 0.5,  groundY
+        screenX + drawW * 0.10, baseY - drawH * 0.88 + bob,
+        screenX + drawW * 0.35, baseY - drawH * 0.55 + bob,
+        screenX + drawW * 0.5,  baseY
       );
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
-      // Два тусклых глаза
+      // Тусклые глаза
       ctx.globalAlpha = layerAlpha * 0.55;
       ctx.fillStyle = '#b4543f';
-      const eyeY = groundY - drawH * 0.74 + bob;
+      const eyeY = baseY - drawH * 0.74 + bob;
       ctx.beginPath();
-      ctx.arc(screenX - drawW * 0.10, eyeY, 2.5, 0, Math.PI * 2);
-      ctx.arc(screenX + drawW * 0.10, eyeY, 2.5, 0, Math.PI * 2);
+      ctx.arc(screenX - drawW * 0.10, eyeY, 2.6, 0, Math.PI * 2);
+      ctx.arc(screenX + drawW * 0.10, eyeY, 2.6, 0, Math.PI * 2);
       ctx.fill();
 
     } else if (g.type === 'statue') {
-      // Человекоподобный колосс, голова уходит за экран
       ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.35, groundY);
-      ctx.lineTo(screenX - drawW * 0.28, groundY - drawH * 0.55);
-      ctx.lineTo(screenX - drawW * 0.22, groundY - drawH * 0.72);
-      ctx.lineTo(screenX - drawW * 0.40, groundY - drawH * 0.78);
-      ctx.lineTo(screenX - drawW * 0.42, groundY - drawH * 0.90);
-      ctx.lineTo(screenX - drawW * 0.18, groundY - drawH * 0.97);
-      ctx.lineTo(screenX - drawW * 0.15, groundY - drawH * 1.15);
-      ctx.lineTo(screenX + drawW * 0.15, groundY - drawH * 1.15);
-      ctx.lineTo(screenX + drawW * 0.18, groundY - drawH * 0.97);
-      ctx.lineTo(screenX + drawW * 0.42, groundY - drawH * 0.90);
-      ctx.lineTo(screenX + drawW * 0.40, groundY - drawH * 0.78);
-      ctx.lineTo(screenX + drawW * 0.22, groundY - drawH * 0.72);
-      ctx.lineTo(screenX + drawW * 0.28, groundY - drawH * 0.55);
-      ctx.lineTo(screenX + drawW * 0.35, groundY);
+      ctx.moveTo(screenX - drawW * 0.35, baseY);
+      ctx.lineTo(screenX - drawW * 0.28, baseY - drawH * 0.55);
+      ctx.lineTo(screenX - drawW * 0.22, baseY - drawH * 0.72);
+      ctx.lineTo(screenX - drawW * 0.40, baseY - drawH * 0.78);
+      ctx.lineTo(screenX - drawW * 0.42, baseY - drawH * 0.90);
+      ctx.lineTo(screenX - drawW * 0.18, baseY - drawH * 0.97);
+      ctx.lineTo(screenX - drawW * 0.15, baseY - drawH * 1.15);
+      ctx.lineTo(screenX + drawW * 0.15, baseY - drawH * 1.15);
+      ctx.lineTo(screenX + drawW * 0.18, baseY - drawH * 0.97);
+      ctx.lineTo(screenX + drawW * 0.42, baseY - drawH * 0.90);
+      ctx.lineTo(screenX + drawW * 0.40, baseY - drawH * 0.78);
+      ctx.lineTo(screenX + drawW * 0.22, baseY - drawH * 0.72);
+      ctx.lineTo(screenX + drawW * 0.28, baseY - drawH * 0.55);
+      ctx.lineTo(screenX + drawW * 0.35, baseY);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
       // Намёк на черты лица
-      ctx.globalAlpha = layerAlpha * 0.5;
+      ctx.globalAlpha = layerAlpha * 0.45;
       ctx.strokeStyle = '#1c2a3a';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.08, groundY - drawH * 1.08);
-      ctx.lineTo(screenX - drawW * 0.04, groundY - drawH * 1.02);
-      ctx.moveTo(screenX + drawW * 0.08, groundY - drawH * 1.08);
-      ctx.lineTo(screenX + drawW * 0.04, groundY - drawH * 1.02);
+      ctx.moveTo(screenX - drawW * 0.08, baseY - drawH * 1.08);
+      ctx.lineTo(screenX - drawW * 0.04, baseY - drawH * 1.02);
+      ctx.moveTo(screenX + drawW * 0.08, baseY - drawH * 1.08);
+      ctx.lineTo(screenX + drawW * 0.04, baseY - drawH * 1.02);
       ctx.stroke();
 
     } else {
-      // Угловатый монолит
       const s = g.seed;
       ctx.beginPath();
-      ctx.moveTo(screenX - drawW * 0.42, groundY);
-      ctx.lineTo(screenX - drawW * 0.34, groundY - drawH * 0.40);
-      ctx.lineTo(screenX - drawW * 0.50, groundY - drawH * 0.45);
-      ctx.lineTo(screenX - drawW * 0.30, groundY - drawH * 0.75);
-      ctx.lineTo(screenX - drawW * 0.36, groundY - drawH * 1.05);
-      ctx.lineTo(screenX + drawW * 0.30, groundY - drawH * 1.15);
-      ctx.lineTo(screenX + drawW * 0.38, groundY - drawH * 0.85);
-      ctx.lineTo(screenX + drawW * 0.28, groundY - drawH * 0.60);
-      ctx.lineTo(screenX + drawW * 0.48, groundY - drawH * 0.50);
-      ctx.lineTo(screenX + drawW * 0.40, groundY);
+      ctx.moveTo(screenX - drawW * 0.42, baseY);
+      ctx.lineTo(screenX - drawW * 0.34, baseY - drawH * 0.40);
+      ctx.lineTo(screenX - drawW * 0.50, baseY - drawH * 0.45);
+      ctx.lineTo(screenX - drawW * 0.30, baseY - drawH * 0.75);
+      ctx.lineTo(screenX - drawW * 0.36, baseY - drawH * 1.05);
+      ctx.lineTo(screenX + drawW * 0.30, baseY - drawH * 1.15);
+      ctx.lineTo(screenX + drawW * 0.38, baseY - drawH * 0.85);
+      ctx.lineTo(screenX + drawW * 0.28, baseY - drawH * 0.60);
+      ctx.lineTo(screenX + drawW * 0.48, baseY - drawH * 0.50);
+      ctx.lineTo(screenX + drawW * 0.40, baseY);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
       // Рёбра-распорки
       ctx.globalAlpha = layerAlpha * 0.6;
@@ -390,20 +572,20 @@
         ctx.beginPath();
         ctx.moveTo(
           screenX - drawW * 0.36 + i * drawW * 0.18,
-          groundY - drawH * 0.15
+          baseY - drawH * 0.15
         );
         ctx.lineTo(
           screenX - drawW * 0.20 + i * drawW * 0.12,
-          groundY - drawH * (0.55 + seededRand(s + i) * 0.40)
+          baseY - drawH * (0.55 + seededRand(s + i) * 0.40)
         );
         ctx.stroke();
       }
 
-      // Тусклый красный маячок
+      // Тусклый маячок
       ctx.globalAlpha = layerAlpha * (0.4 + 0.3 * Math.sin(state.time * 0.002 + s));
       ctx.fillStyle = '#b4543f';
       ctx.beginPath();
-      ctx.arc(screenX + drawW * 0.10, groundY - drawH * 0.70, 3, 0, Math.PI * 2);
+      ctx.arc(screenX + drawW * 0.10, baseY - drawH * 0.70, 3, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -411,81 +593,183 @@
   }
 
   /* =========================================================
-     ОТРИСОВКА: КАМЕНЬ-УКРЫТИЕ
+     ОТРИСОВКА: КАМЕНЬ
      ========================================================= */
   function drawRock(r, groundY) {
     const screenX = r.x - state.camX + W * 0.5;
+    const baseY = groundY + terrainHeightAt(r.x);
     if (screenX + r.w < -60 || screenX - r.w > W + 60) return;
 
     ctx.save();
     ctx.fillStyle = '#0a121c';
     ctx.beginPath();
-    ctx.moveTo(screenX - r.w * 0.50, groundY);
-    ctx.lineTo(screenX - r.w * 0.35, groundY - r.h * 0.70);
-    ctx.lineTo(screenX - r.w * 0.15, groundY - r.h * 0.90);
-    ctx.lineTo(screenX + r.w * 0.10, groundY - r.h * 1.00);
-    ctx.lineTo(screenX + r.w * 0.30, groundY - r.h * 0.75);
-    ctx.lineTo(screenX + r.w * 0.45, groundY - r.h * 0.40);
-    ctx.lineTo(screenX + r.w * 0.50, groundY);
+    ctx.moveTo(screenX - r.w * 0.50, baseY);
+    ctx.lineTo(screenX - r.w * 0.35, baseY - r.h * 0.70);
+    ctx.lineTo(screenX - r.w * 0.15, baseY - r.h * 0.90);
+    ctx.lineTo(screenX + r.w * 0.10, baseY - r.h * 1.00);
+    ctx.lineTo(screenX + r.w * 0.30, baseY - r.h * 0.75);
+    ctx.lineTo(screenX + r.w * 0.45, baseY - r.h * 0.40);
+    ctx.lineTo(screenX + r.w * 0.50, baseY);
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(120, 140, 165, 0.18)';
-    ctx.lineWidth = 1;
+    // Контровой свет
+    ctx.strokeStyle = 'rgba(140, 170, 200, 0.22)';
+    ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
   }
 
   /* =========================================================
-     ОТРИСОВКА: ГЕРОЙ + ЛУЧ
+     ОТРИСОВКА: РЕЛЬЕФ ЗЕМЛИ
+     ========================================================= */
+  function drawTerrain(groundY) {
+    const arr = state.terrainHeights;
+    if (arr.length === 0) return;
+
+    const leftX  = state.camX - W * 0.5 - 60;
+    const rightX = state.camX + W * 0.5 + 60;
+
+    const startIdx = Math.max(0, Math.floor(leftX / TERRAIN_STEP));
+    const endIdx   = Math.min(arr.length - 1, Math.ceil(rightX / TERRAIN_STEP));
+
+    if (endIdx < startIdx) return;
+
+    ctx.beginPath();
+    ctx.moveTo(-10, H);
+    ctx.lineTo(-10, groundY + terrainHeightAt(leftX));
+
+    for (let i = startIdx; i <= endIdx; i++) {
+      const x = i * TERRAIN_STEP - state.camX + W * 0.5;
+      ctx.lineTo(x, groundY + arr[i]);
+    }
+
+    ctx.lineTo(W + 10, groundY + terrainHeightAt(rightX));
+    ctx.lineTo(W + 10, H);
+    ctx.closePath();
+
+    const g = ctx.createLinearGradient(0, groundY - 40, 0, H);
+    g.addColorStop(0, '#0c1520');
+    g.addColorStop(1, '#030608');
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // Верхняя грань — тонкий холодный блик
+    ctx.beginPath();
+    let first = true;
+    for (let i = startIdx; i <= endIdx; i++) {
+      const x = i * TERRAIN_STEP - state.camX + W * 0.5;
+      const y = groundY + arr[i];
+      if (first) { ctx.moveTo(x, y); first = false; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(130, 160, 190, 0.14)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  /* =========================================================
+     ОТРИСОВКА: ПЫЛЬ
+     ========================================================= */
+  function drawDust(groundY) {
+    ctx.save();
+    const parallax = 0.55;
+
+    for (const p of state.dustParticles) {
+      const relX = (p.x - state.camX * parallax);
+      const wrappedX = ((relX % (W + 100)) + (W + 100)) % (W + 100) - 50;
+      const screenY = 100 + p.y * (groundY - 120);
+
+      if (screenY < 0 || screenY > groundY + 10) continue;
+
+      const twinkle = 0.6 + 0.4 * Math.sin(p.phase);
+      ctx.globalAlpha = p.alpha * twinkle;
+      ctx.fillStyle = '#b8c8d8';
+      ctx.beginPath();
+      ctx.arc(wrappedX, screenY, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* =========================================================
+     ОТРИСОВКА: ГЕРОЙ + ОБЪЁМНЫЙ ЛУЧ
      ========================================================= */
   function drawHero(groundY) {
     const hero = state.hero;
     const screenX = hero.x - state.camX + W * 0.5;
+    const baseY = groundY + terrainHeightAt(hero.x);
 
     const bodyH = hero.crouching ? 14 : 22;
     const bodyW = 10;
-    const y = groundY - bodyH;
+    const y = baseY - bodyH;
 
     ctx.save();
 
     // Луч фонаря
     if (hero.lampOn && state.lamp > 0) {
+      const intensity = state.lamp / 100;
       const dir = hero.dir;
-      const beamLen = 180 * (state.lamp / 100);
-      const spread  = 0.22;
-      const ox = screenX + dir * 4;
-      const oy = y + bodyH * 0.45;
+      const beamLen = 175 * intensity;
+      const ox = screenX + dir * 3;
+      const oy = y + bodyH * 0.42;
 
-      const g = ctx.createLinearGradient(
+      const ang = dir > 0 ? 0 : Math.PI;
+
+      // Внешний «объёмный» конус
+      const outerSpread = 0.24;
+      const outerGrad = ctx.createLinearGradient(
         ox, oy,
         ox + dir * beamLen, oy
       );
-      g.addColorStop(0, `rgba(230, 210, 160, ${0.35 * (state.lamp / 100)})`);
-      g.addColorStop(1, 'rgba(230, 210, 160, 0)');
+      outerGrad.addColorStop(0.0, `rgba(240, 220, 170, ${0.34 * intensity})`);
+      outerGrad.addColorStop(0.35, `rgba(220, 200, 150, ${0.18 * intensity})`);
+      outerGrad.addColorStop(1.0, 'rgba(200, 180, 130, 0)');
 
-      const ang = dir > 0 ? 0 : Math.PI;
-      ctx.fillStyle = g;
+      ctx.fillStyle = outerGrad;
       ctx.beginPath();
       ctx.moveTo(ox, oy);
       ctx.lineTo(
-        ox + Math.cos(ang - spread) * beamLen,
-        oy + Math.sin(ang - spread) * beamLen
+        ox + Math.cos(ang - outerSpread) * beamLen,
+        oy + Math.sin(ang - outerSpread) * beamLen
       );
       ctx.lineTo(
-        ox + Math.cos(ang + spread) * beamLen,
-        oy + Math.sin(ang + spread) * beamLen
+        ox + Math.cos(ang + outerSpread) * beamLen,
+        oy + Math.sin(ang + outerSpread) * beamLen
       );
       ctx.closePath();
       ctx.fill();
 
-      // Тёплое пятно у руки
-      const rg = ctx.createRadialGradient(ox, oy, 0, ox, oy, 8);
-      rg.addColorStop(0, 'rgba(240, 225, 180, 0.6)');
-      rg.addColorStop(1, 'rgba(240, 225, 180, 0)');
-      ctx.fillStyle = rg;
+      // Внутренний «яркий» конус
+      const innerSpread = 0.09;
+      const innerLen = beamLen * 0.72;
+      const innerGrad = ctx.createLinearGradient(ox, oy, ox + dir * innerLen, oy);
+      innerGrad.addColorStop(0.0, `rgba(252, 238, 200, ${0.55 * intensity})`);
+      innerGrad.addColorStop(0.6, `rgba(240, 220, 170, ${0.20 * intensity})`);
+      innerGrad.addColorStop(1.0, 'rgba(220, 200, 150, 0)');
+
+      ctx.fillStyle = innerGrad;
       ctx.beginPath();
-      ctx.arc(ox, oy, 8, 0, Math.PI * 2);
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(
+        ox + Math.cos(ang - innerSpread) * innerLen,
+        oy + Math.sin(ang - innerSpread) * innerLen
+      );
+      ctx.lineTo(
+        ox + Math.cos(ang + innerSpread) * innerLen,
+        oy + Math.sin(ang + innerSpread) * innerLen
+      );
+      ctx.closePath();
+      ctx.fill();
+
+      // Локальное свечение у источника
+      const srcGrad = ctx.createRadialGradient(ox, oy, 0, ox, oy, 12);
+      srcGrad.addColorStop(0.0, `rgba(255, 246, 214, ${0.9 * intensity})`);
+      srcGrad.addColorStop(0.5, `rgba(240, 220, 170, ${0.35 * intensity})`);
+      srcGrad.addColorStop(1.0, 'rgba(240, 220, 170, 0)');
+      ctx.fillStyle = srcGrad;
+      ctx.beginPath();
+      ctx.arc(ox, oy, 12, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -519,49 +803,44 @@
      ========================================================= */
   function drawBeacon(groundY) {
     const screenX = state.goalX - state.camX + W * 0.5;
-    if (screenX < -260 || screenX > W + 260) return;
+    const baseY = groundY + terrainHeightAt(state.goalX);
+    if (screenX < -280 || screenX > W + 280) return;
 
     ctx.save();
 
-    // Столб света
-    const g = ctx.createLinearGradient(screenX, groundY, screenX, groundY - 420);
+    const g = ctx.createLinearGradient(screenX, baseY, screenX, baseY - 440);
     g.addColorStop(0.0, 'rgba(180, 220, 255, 0.55)');
     g.addColorStop(0.4, 'rgba(140, 200, 240, 0.15)');
     g.addColorStop(1.0, 'rgba(140, 200, 240, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(screenX - 6,  groundY);
-    ctx.lineTo(screenX - 30, groundY - 420);
-    ctx.lineTo(screenX + 30, groundY - 420);
-    ctx.lineTo(screenX + 6,  groundY);
+    ctx.moveTo(screenX - 6,  baseY);
+    ctx.lineTo(screenX - 30, baseY - 440);
+    ctx.lineTo(screenX + 30, baseY - 440);
+    ctx.lineTo(screenX + 6,  baseY);
     ctx.closePath();
     ctx.fill();
 
-    // Ядро свечения
     const rg = ctx.createRadialGradient(
-      screenX, groundY - 40, 0,
-      screenX, groundY - 40, 60
+      screenX, baseY - 40, 0,
+      screenX, baseY - 40, 60
     );
     rg.addColorStop(0.0, 'rgba(220, 240, 255, 0.9)');
     rg.addColorStop(0.5, 'rgba(140, 200, 240, 0.35)');
     rg.addColorStop(1.0, 'rgba(140, 200, 240, 0)');
     ctx.fillStyle = rg;
     ctx.beginPath();
-    ctx.arc(screenX, groundY - 40, 60, 0, Math.PI * 2);
+    ctx.arc(screenX, baseY - 40, 60, 0, Math.PI * 2);
     ctx.fill();
 
-    // Столб-основание
     ctx.fillStyle = '#1a2a3a';
-    ctx.fillRect(screenX - 4, groundY - 80, 8, 80);
+    ctx.fillRect(screenX - 4, baseY - 80, 8, 80);
     ctx.fillStyle = '#d8ecff';
-    ctx.fillRect(screenX - 2, groundY - 60, 4, 20);
+    ctx.fillRect(screenX - 2, baseY - 60, 4, 20);
 
     ctx.restore();
   }
 
-  /* =========================================================
-     ОТРИСОВКА: ИНДИКАТОР МАЯКА НА КРАЮ ЭКРАНА
-     ========================================================= */
   function drawBeaconIndicator() {
     const dist = state.goalX - state.hero.x;
     const beaconScreenX = state.goalX - state.camX + W * 0.5;
@@ -589,9 +868,17 @@
      ЛОГИКА
      ========================================================= */
   function update(dt) {
-    if (!state.running || state.dead || state.won) return;
-
     state.time += dt * 1000;
+    updateDust(dt);
+
+    if (!state.running || state.dead || state.won) {
+      // Атмосферный «простой» на стартовом экране
+      state.camX = state.hero.x;
+      state.shakeX = 0;
+      state.shakeY = 0;
+      return;
+    }
+
     const hero = state.hero;
 
     // --- Движение ---
@@ -603,16 +890,19 @@
     if (moveDir !== 0) {
       hero.dir = moveDir;
       hero.x += moveDir * walkSpeed * dt;
-      hero.x = clamp(hero.x, 60, state.goalX + 200);
+      hero.x = clamp(hero.x, START_X, state.goalX + 200);
       state.distance += Math.abs(moveDir * walkSpeed * dt);
     }
 
     // --- Фонарь ---
     if (hero.lampOn && state.lamp > 0) {
       state.lamp = Math.max(0, state.lamp - 4 * dt);
-      if (state.lamp === 0) hero.lampOn = false;
+      if (state.lamp === 0) {
+        hero.lampOn = false;
+        const btnLampEl = document.getElementById('btnLamp');
+        if (btnLampEl) btnLampEl.classList.remove('is-on');
+      }
     } else if (!hero.lampOn) {
-      // Очень медленная подзарядка; быстрее — если присел
       state.lamp += (hero.crouching ? 2.0 : 0.2) * dt;
       state.lamp = Math.min(100, state.lamp);
     }
@@ -628,6 +918,7 @@
 
     // --- Паника от гигантов ---
     let maxExposure = 0;
+    let maxProximity = 0;
 
     for (const g of state.giants) {
       const dist = Math.abs(g.x - hero.x);
@@ -636,6 +927,7 @@
       if (dist < g.proximityDist) {
         const f = 1 - dist / g.proximityDist;
         exposure += f * 0.90 * g.danger;
+        maxProximity = Math.max(maxProximity, f);
       }
 
       if (dist < g.lookDist && hero.lampOn && state.lamp > 5) {
@@ -646,7 +938,6 @@
         }
       }
 
-      // В укрытии + без фонаря — гигант «не замечает»
       if (hero.crouching && !hero.lampOn && nearCover) {
         exposure = 0;
       }
@@ -672,7 +963,7 @@
 
     state.panic = clamp(state.panic + panicDelta, 0, 100);
 
-    // --- Обновление data-атрибутов для CSS ---
+    // --- CSS-состояния ---
     let panicLevel = 0;
     if (state.panic > 85)      panicLevel = 3;
     else if (state.panic > 55) panicLevel = 2;
@@ -683,10 +974,15 @@
     else                 delete app.dataset.lamp;
 
     // --- HUD ---
-    const panicFill = document.getElementById('panicFill');
-    const lampFill  = document.getElementById('lampFill');
-    if (panicFill) panicFill.style.width = state.panic + '%';
-    if (lampFill)  lampFill.style.width  = state.lamp  + '%';
+    const progressRaw = clamp((hero.x - START_X) / (state.goalX - START_X), 0, 1);
+
+    const panicFill    = document.getElementById('panicFill');
+    const lampFill     = document.getElementById('lampFill');
+    const progressFill = document.getElementById('progressFill');
+
+    if (panicFill)    panicFill.style.width    = state.panic.toFixed(1) + '%';
+    if (lampFill)     lampFill.style.width     = state.lamp.toFixed(1)  + '%';
+    if (progressFill) progressFill.style.width = (progressRaw * 100).toFixed(1) + '%';
 
     // --- Проверки ---
     if (state.panic >= 100) {
@@ -708,8 +1004,12 @@
     state.shakeX = (Math.random() - 0.5) * shakeAmp;
     state.shakeY = (Math.random() - 0.5) * shakeAmp;
 
+    // --- Онбординг ---
+    updateOnboarding();
+
     // --- Звук ---
     updateDrone(state.panic / 100);
+    updateRumble(maxProximity);
 
     const bpm = lerp(58, 145, state.panic / 100);
     const beatInterval = 60 / bpm;
@@ -717,7 +1017,53 @@
     if (nowSec > state.nextBeat) {
       const strength = 0.08 + (state.panic / 100) * 0.35;
       triggerHeartbeat(strength);
+
+      // Виброотклик при сильном сердцебиении
+      if (state.panic > 75) {
+        vibrate([25, 20, 25]);
+      } else if (state.panic > 55) {
+        vibrate([15]);
+      }
+
       state.nextBeat = nowSec + beatInterval;
+    }
+  }
+
+  /* =========================================================
+     ОНБОРДИНГ
+     ========================================================= */
+  function updateOnboarding() {
+    const btnHide = document.getElementById('btnHide');
+    const btnLamp = document.getElementById('btnLamp');
+    const btnRight = document.getElementById('btnRight');
+    if (!btnHide || !btnLamp || !btnRight) return;
+
+    // Подсказка «вправо» — пока игрок не сделал первые шаги
+    if (!state.hero.hasMoved) {
+      if (!btnRight.classList.contains('is-hint')) {
+        btnRight.classList.add('is-hint');
+      }
+    } else if (btnRight.classList.contains('is-hint')) {
+      btnRight.classList.remove('is-hint');
+    }
+
+    // Подсказка «скрыться» — при первом росте паники, пока не спрятался
+    if (!state.hero.hasHidden && state.panic > 15) {
+      state.hideHintActive = true;
+    }
+
+    if (state.hideHintActive && !state.hero.hasHidden) {
+      if (!btnHide.classList.contains('is-hint')) {
+        btnHide.classList.add('is-hint');
+        if (state.hero.lampOn) btnLamp.classList.add('is-hint');
+      } else if (state.hero.lampOn && !btnLamp.classList.contains('is-hint')) {
+        btnLamp.classList.add('is-hint');
+      } else if (!state.hero.lampOn && btnLamp.classList.contains('is-hint')) {
+        btnLamp.classList.remove('is-hint');
+      }
+    } else {
+      if (btnHide.classList.contains('is-hint')) btnHide.classList.remove('is-hint');
+      if (btnLamp.classList.contains('is-hint')) btnLamp.classList.remove('is-hint');
     }
   }
 
@@ -732,6 +1078,7 @@
 
     // Фон (не масштабируется)
     drawSky();
+    drawGodRays();
 
     const cx = W * 0.5;
     const cy = H * 0.55;
@@ -744,17 +1091,17 @@
     const groundY = H * 0.78;
 
     // Дальний туман
-    drawFog(H * 0.25, groundY, 'rgba(30, 48, 68, 0.55)', 0.50);
+    drawFog(H * 0.22, groundY, 'rgba(30, 48, 68, 0.55)', 0.55);
 
-    // Слой 0: левиафаны
+    // Слой 0
     for (const g of state.giants) {
       if (g.layer === 0) drawGiant(g, groundY);
     }
 
     // Средний туман
-    drawFog(H * 0.45, groundY, 'rgba(20, 36, 52, 0.60)', 0.55);
+    drawFog(H * 0.42, groundY, 'rgba(20, 36, 52, 0.60)', 0.55);
 
-    // Слой 1: статуи
+    // Слой 1
     for (const g of state.giants) {
       if (g.layer === 1) drawGiant(g, groundY);
     }
@@ -762,13 +1109,13 @@
     // Ближний туман
     drawFog(H * 0.55, groundY, 'rgba(14, 24, 36, 0.55)', 0.50);
 
-    // Слой 2: конструкции
+    // Слой 2
     for (const g of state.giants) {
       if (g.layer === 2) drawGiant(g, groundY);
     }
 
-    // Земля
-    drawGround(groundY);
+    // Земля с рельефом
+    drawTerrain(groundY);
 
     // Камни
     for (const r of state.rocks) drawRock(r, groundY);
@@ -779,17 +1126,19 @@
     // Герой
     drawHero(groundY);
 
+    // Пыль поверх мира
+    drawDust(groundY);
+
     // Нижний туман (глубина)
-    const lf = ctx.createLinearGradient(0, groundY - 40, 0, H);
+    const lf = ctx.createLinearGradient(0, groundY - 50, 0, H);
     lf.addColorStop(0, 'rgba(10, 18, 28, 0)');
     lf.addColorStop(1, 'rgba(10, 18, 28, 0.85)');
     ctx.fillStyle = lf;
-    ctx.fillRect(0, groundY - 40, W, H + 100);
+    ctx.fillRect(0, groundY - 50, W, H + 120);
 
     ctx.restore(); // zoom
     ctx.restore(); // shake
 
-    // Индикатор маяка (в экранных координатах)
     drawBeaconIndicator();
   }
 
@@ -804,31 +1153,42 @@
     state.panic = 0;
     state.lamp = 100;
     state.distance = 0;
-    state.camX = 0;
+    state.camX = START_X;
     state.zoom = 1;
     state.shakeX = 0;
     state.shakeY = 0;
     state.input.left = false;
     state.input.right = false;
     state.nextBeat = 0;
+    state.hideHintActive = false;
 
-    state.hero.x = 60;
+    state.hero.x = START_X;
     state.hero.crouching = false;
     state.hero.lampOn = true;
     state.hero.dir = 1;
+    state.hero.hasMoved = false;
+    state.hero.hasHidden = false;
 
     app.dataset.panic = '0';
     delete app.dataset.lamp;
 
+    generateTerrain();
     generateWorld();
+    generateDust();
 
-    const panicFill = document.getElementById('panicFill');
-    const lampFill  = document.getElementById('lampFill');
-    if (panicFill) panicFill.style.width = '0%';
-    if (lampFill)  lampFill.style.width  = '100%';
+    const panicFill    = document.getElementById('panicFill');
+    const lampFill     = document.getElementById('lampFill');
+    const progressFill = document.getElementById('progressFill');
+    if (panicFill)    panicFill.style.width    = '0%';
+    if (lampFill)     lampFill.style.width     = '100%';
+    if (progressFill) progressFill.style.width = '0%';
 
-    document.getElementById('btnLamp').classList.add('is-on');
-    document.getElementById('btnHide').classList.remove('is-on');
+    const btnLamp = document.getElementById('btnLamp');
+    const btnHide = document.getElementById('btnHide');
+    const btnRight = document.getElementById('btnRight');
+    if (btnLamp)  { btnLamp.classList.add('is-on');    btnLamp.classList.remove('is-hint'); }
+    if (btnHide)  { btnHide.classList.remove('is-on'); btnHide.classList.remove('is-hint'); }
+    if (btnRight) { btnRight.classList.remove('is-hint'); }
   }
 
   function startGame() {
@@ -859,7 +1219,7 @@
       }, 400);
     }
 
-    requestAnimationFrame(loop);
+    vibrate(20);
   }
 
   function triggerGameOver() {
@@ -873,14 +1233,23 @@
       state.audio.master.gain.linearRampToValueAtTime(0, t + 1.2);
     }
 
-    const statsEl = document.getElementById('deadStats');
-    if (statsEl) {
-      statsEl.textContent = 'Пройдено: ' + Math.round(state.distance) + ' м';
-    }
+    vibrate([60, 40, 120]);
 
     const gos = document.getElementById('gameOverScreen');
-    gos.hidden = false;
-    gos.classList.remove('is-hiding');
+    const deadTitle = document.getElementById('deadTitle');
+    const deadText  = document.getElementById('deadText');
+    const deadStats = document.getElementById('deadStats');
+    const btnRestart = document.getElementById('btnRestart');
+
+    if (deadTitle)  deadTitle.textContent  = 'Паника';
+    if (deadText)   deadText.textContent   = 'Ты не выдержал их взгляда.';
+    if (deadStats)  deadStats.textContent  = 'Пройдено: ' + Math.round(state.distance) + ' м';
+    if (btnRestart) btnRestart.querySelector('span').textContent = 'ЗАНОВО';
+    if (gos) {
+      gos.dataset.result = 'lose';
+      gos.hidden = false;
+      gos.classList.remove('is-hiding');
+    }
   }
 
   function triggerWin() {
@@ -894,36 +1263,36 @@
       state.audio.master.gain.linearRampToValueAtTime(0, t + 1.5);
     }
 
+    vibrate([20, 30, 20, 30, 40]);
+
     const gos = document.getElementById('gameOverScreen');
-    const deadTitle = gos.querySelector('.dead-title');
-    const deadText  = gos.querySelector('.dead-text');
-    const statsEl   = document.getElementById('deadStats');
+    const deadTitle = document.getElementById('deadTitle');
+    const deadText  = document.getElementById('deadText');
+    const deadStats = document.getElementById('deadStats');
     const btnRestart = document.getElementById('btnRestart');
 
-    if (deadTitle) deadTitle.textContent = 'СПАСЕНИЕ';
-    if (deadText)  deadText.textContent  = 'Ты дошёл до маяка.';
-    if (statsEl)   statsEl.textContent   = 'Паника: ' + Math.round(state.panic) + '%';
-    if (btnRestart) btnRestart.textContent = 'ЕЩЁ РАЗ';
-
-    gos.hidden = false;
-    gos.classList.remove('is-hiding');
+    if (deadTitle)  deadTitle.textContent  = 'Спасение';
+    if (deadText)   deadText.textContent   = 'Ты дошёл до маяка.';
+    if (deadStats)  deadStats.textContent  = 'Паника: ' + Math.round(state.panic) + '%';
+    if (btnRestart) btnRestart.querySelector('span').textContent = 'ЗАНОВО';
+    if (gos) {
+      gos.dataset.result = 'win';
+      gos.hidden = false;
+      gos.classList.remove('is-hiding');
+    }
   }
 
   /* =========================================================
-     ГЛАВНЫЙ ЦИКЛ
+     ГЛАВНЫЙ ЦИКЛ (работает всегда — живой фон на старте)
      ========================================================= */
   function loop(now) {
-    if (!state.running) return;
-
     const dt = Math.min((now - state.lastT) / 1000, 0.05);
     state.lastT = now;
 
     update(dt);
     render();
 
-    if (state.running && !state.dead && !state.won) {
-      requestAnimationFrame(loop);
-    }
+    requestAnimationFrame(loop);
   }
 
   /* =========================================================
@@ -953,25 +1322,46 @@
     el.addEventListener('mouseleave',  up);
   }
 
-  // Движение
+  // Движение влево
   bindHold(
     document.getElementById('btnLeft'),
-    () => { state.input.left = true; },
+    () => {
+      state.input.left = true;
+      vibrate(10);
+    },
     () => { state.input.left = false; }
   );
+
+  // Движение вправо + снятие онбординг-подсказки
   bindHold(
     document.getElementById('btnRight'),
-    () => { state.input.right = true; },
+    () => {
+      state.input.right = true;
+      state.hero.hasMoved = true;
+      const btnR = document.getElementById('btnRight');
+      if (btnR) btnR.classList.remove('is-hint');
+      vibrate(10);
+    },
     () => { state.input.right = false; }
   );
 
-  // Скрыться (тумблер)
+  // «Скрыться» (тумблер)
   const btnHide = document.getElementById('btnHide');
   bindHold(
     btnHide,
     () => {
       state.hero.crouching = !state.hero.crouching;
       btnHide.classList.toggle('is-on', state.hero.crouching);
+
+      playRustle();
+      vibrate(14);
+
+      if (state.hero.crouching) {
+        state.hero.hasHidden = true;
+        btnHide.classList.remove('is-hint');
+        const btnLamp = document.getElementById('btnLamp');
+        if (btnLamp) btnLamp.classList.remove('is-hint');
+      }
     },
     null
   );
@@ -981,26 +1371,40 @@
   bindHold(
     btnLamp,
     () => {
-      if (state.lamp <= 0) return;
+      if (state.lamp <= 0 && !state.hero.lampOn) return;
       state.hero.lampOn = !state.hero.lampOn;
       btnLamp.classList.toggle('is-on', state.hero.lampOn);
+      playClick();
+      vibrate(12);
     },
     null
   );
 
-  // Клавиатура (для отладки на десктопе)
+  // Клавиатура (отладка / десктоп)
   window.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft'  || e.key === 'a' || e.key === 'A') state.input.left  = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') state.input.right = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      state.input.right = true;
+      state.hero.hasMoved = true;
+      const btnR = document.getElementById('btnRight');
+      if (btnR) btnR.classList.remove('is-hint');
+    }
     if (e.key === 'ArrowDown'  || e.key === 's' || e.key === 'S') {
-      state.hero.crouching = true;
-      btnHide && btnHide.classList.add('is-on');
+      if (!state.hero.crouching) {
+        state.hero.crouching = true;
+        btnHide && btnHide.classList.add('is-on');
+        playRustle();
+        state.hero.hasHidden = true;
+        btnHide && btnHide.classList.remove('is-hint');
+        btnLamp && btnLamp.classList.remove('is-hint');
+      }
     }
     if (e.key === ' ') {
       e.preventDefault();
-      if (state.lamp > 0) {
+      if (state.lamp > 0 || state.hero.lampOn) {
         state.hero.lampOn = !state.hero.lampOn;
         btnLamp && btnLamp.classList.toggle('is-on', state.hero.lampOn);
+        playClick();
       }
     }
   });
@@ -1024,37 +1428,51 @@
     startGame();
   });
 
-  // Кнопка рестарта
+  // Кнопка «Заново»
   document.getElementById('btnRestart').addEventListener('click', () => {
     const gos = document.getElementById('gameOverScreen');
+    if (!gos) return;
     gos.classList.add('is-hiding');
+
+    vibrate(15);
 
     setTimeout(() => {
       gos.hidden = true;
       gos.classList.remove('is-hiding');
-
-      // Возврат заголовков к исходному состоянию
-      const deadTitle = gos.querySelector('.dead-title');
-      const deadText  = gos.querySelector('.dead-text');
-      const btnRestart = document.getElementById('btnRestart');
-      if (deadTitle) deadTitle.textContent = 'ПАНИКА';
-      if (deadText)  deadText.textContent  = 'Ты не выдержал их взгляда.';
-      if (btnRestart) btnRestart.textContent = 'ПОПРОБОВАТЬ СНОВА';
-
       startGame();
     }, 350);
   });
 
-  // Мелочи: запрет контекстного меню и зума
+  // Кнопка паузы (просто визуальный отклик + снятие звука)
+  const btnPause = document.getElementById('btnPause');
+  if (btnPause) {
+    btnPause.addEventListener('click', () => {
+      vibrate(12);
+      if (!state.audio) return;
+      const a = state.audio;
+      const t = a.ac.currentTime;
+      if (a.master.gain.value > 0.01) {
+        a.master.gain.cancelScheduledValues(t);
+        a.master.gain.setValueAtTime(a.master.gain.value, t);
+        a.master.gain.linearRampToValueAtTime(0, t + 0.3);
+      } else {
+        a.master.gain.cancelScheduledValues(t);
+        a.master.gain.setValueAtTime(0, t);
+        a.master.gain.linearRampToValueAtTime(0.55, t + 0.3);
+      }
+    });
+  }
+
+  // Запреты системных жестов
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('dblclick',    (e) => e.preventDefault());
 
   /* =========================================================
-     СТАРТОВЫЙ РЕНДЕР (за стартовым экраном)
+     ИНИЦИАЛИЗАЦИЯ
      ========================================================= */
-  generateWorld();
-  state.camX = state.hero.x;
-  render();
+  resetGame();
+  state.lastT = performance.now();
+  requestAnimationFrame(loop);
 
 })();
