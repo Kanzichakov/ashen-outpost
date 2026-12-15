@@ -3,17 +3,18 @@
 
   /* ================================================================
      DOM ССЫЛКИ
-     (элементы паники и кнопки «СКРЫТЬСЯ» удалены из HTML)
      ================================================================ */
   const canvas          = document.getElementById('game');
   const beaconFill      = document.getElementById('beacon-fill');
   const beaconDist      = document.getElementById('beacon-dist');
   const batteryFill     = document.getElementById('battery-fill');
   const batteryValue    = document.getElementById('battery-value');
-  const btnForward      = document.getElementById('btn-forward');
-  const btnBack         = document.getElementById('btn-back');
   const btnFlashlight   = document.getElementById('btn-flashlight');
   const lookZone        = document.getElementById('look-zone');
+  const joystickZone    = document.getElementById('joystick-zone');
+  const joystick        = document.getElementById('joystick');
+  const joystickKnob    = document.getElementById('joystick-knob');
+  const btnUiToggle     = document.getElementById('btn-ui-toggle');
   const startScreen     = document.getElementById('start-screen');
   const endScreen       = document.getElementById('end-screen');
   const btnPlay         = document.getElementById('btn-play');
@@ -54,7 +55,6 @@
 
   /* ================================================================
      ПОСТОБРАБОТКА (EffectComposer + UnrealBloomPass)
-     Динамическая загрузка скриптов из examples/js, если их нет.
      ================================================================ */
   let composer = null;
   let useComposer = false;
@@ -159,7 +159,6 @@
     c.width = c.height = size;
     const ctx = c.getContext('2d');
 
-    /* Тёмно-графитовый фон */
     ctx.fillStyle = '#222830';
     ctx.fillRect(0, 0, size, size);
 
@@ -280,7 +279,7 @@
   scene.add(flashlight.target);
 
   /* ================================================================
-     КУПОЛ НЕБА (градиент + звёзды + облака)
+     КУПОЛ НЕБА
      ================================================================ */
   function createSkyTexture() {
     const c = document.createElement('canvas');
@@ -288,7 +287,6 @@
     c.height = 512;
     const ctx = c.getContext('2d');
 
-    /* Вертикальный градиент от тёмно-синего к чёрно-синему */
     const grad = ctx.createLinearGradient(0, 0, 0, 512);
     grad.addColorStop(0.0, '#05080f');
     grad.addColorStop(0.35, '#08111c');
@@ -297,7 +295,6 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1024, 512);
 
-    /* Звёзды */
     for (let i = 0; i < 700; i++) {
       const x = Math.random() * 1024;
       const y = Math.random() * 340;
@@ -314,7 +311,6 @@
       ctx.fill();
     }
 
-    /* Несколько ярких звёзд с ореолом */
     for (let i = 0; i < 18; i++) {
       const x = Math.random() * 1024;
       const y = Math.random() * 300;
@@ -333,7 +329,6 @@
       ctx.fill();
     }
 
-    /* Далёкие облака в нижней части купола */
     for (let i = 0; i < 30; i++) {
       const cx = Math.random() * 1024;
       const cy = 300 + Math.random() * 210;
@@ -412,7 +407,7 @@
   }
 
   /* ================================================================
-     ЗЕМЛЯ (без шахматных вершинных цветов, тёмный материал)
+     ЗЕМЛЯ
      ================================================================ */
   const TERRAIN_SIZE = 900;
   const TERRAIN_SEG  = 160;
@@ -576,7 +571,6 @@
   glow.position.y = 25;
   beaconGroup.add(glow);
 
-  /* Объёмный световой конус вниз от вершины маяка */
   (function addBeaconDownCone() {
     const geo = new THREE.ConeGeometry(15, 22, 18, 1, true);
     const mat = new THREE.MeshBasicMaterial({
@@ -593,7 +587,6 @@
     beaconGroup.add(cone);
   })();
 
-  /* Объёмный световой конус вверх от вершины маяка */
   (function addBeaconUpCone() {
     const geo = new THREE.ConeGeometry(14, 60, 18, 1, true);
     const mat = new THREE.MeshBasicMaterial({
@@ -649,7 +642,6 @@
     fog: false
   });
 
-  /* Материал объёмных световых конусов */
   const lightConeMatRed = new THREE.MeshBasicMaterial({
     color: 0xff3322,
     transparent: true,
@@ -796,7 +788,6 @@
     dotLight.position.set(0, h + 4, 0);
     group.add(dotLight);
 
-    /* Объёмный красный конус над монолитом */
     const cone = addLightCone(
       group, 0, h + 4 + h * 0.25, 0,
       h * 0.55, w * 0.55, lightConeMatRed
@@ -879,7 +870,6 @@
         light: ringLight
       });
 
-      /* Световой конус-прожектор от кольца вверх */
       const rCone = addLightCone(
         group,
         0,
@@ -1061,7 +1051,6 @@
     return group;
   }
 
-  /* --- Гиганты --- */
   createMonolith(-61, -74, 18, 170, 18);
   createMechGiant(-75, -85, 160);
   createStatue(-55, -105, 190);
@@ -1074,7 +1063,7 @@
   createMonolith(90, -140, 26, 210, 26);
 
   /* ================================================================
-     ЛЕВИАФАНЫ (исполинские парящие силуэты в тумане)
+     ЛЕВИАФАНЫ
      ================================================================ */
   const leviathans = [];
 
@@ -1089,7 +1078,6 @@
       fog: true
     });
 
-    /* Основное тело — сильно вытянутый эллипсоид */
     const body = new THREE.Mesh(
       new THREE.SphereGeometry(size, 22, 16),
       bodyMat
@@ -1097,7 +1085,6 @@
     body.scale.set(3.6, 0.85, 1.15);
     group.add(body);
 
-    /* Голова */
     const head = new THREE.Mesh(
       new THREE.SphereGeometry(size * 0.55, 16, 12),
       bodyMat
@@ -1106,7 +1093,6 @@
     head.scale.set(1.4, 0.9, 0.9);
     group.add(head);
 
-    /* Хвост из нескольких сегментов */
     for (let i = 0; i < 5; i++) {
       const segSize = size * (0.36 - i * 0.055);
       if (segSize < size * 0.05) break;
@@ -1123,7 +1109,6 @@
       group.add(seg);
     }
 
-    /* Плавники по бокам */
     const finGeo = new THREE.ConeGeometry(size * 0.55, size * 0.55, 5);
     for (let side = -1; side <= 1; side += 2) {
       const fin = new THREE.Mesh(finGeo, bodyMat);
@@ -1133,13 +1118,11 @@
       group.add(fin);
     }
 
-    /* Верхний плавник */
     const topFin = new THREE.Mesh(finGeo, bodyMat);
     topFin.position.set(0, size * 0.6, 0);
     topFin.rotation.z = 0;
     group.add(topFin);
 
-    /* Светящиеся точки на брюхе */
     const dots = [];
     const dotCount = 10;
     for (let i = 0; i < dotCount; i++) {
@@ -1161,7 +1144,6 @@
       dots.push(dot);
     }
 
-    /* Тусклые красные глаза */
     for (let side = -1; side <= 1; side += 2) {
       const eye = new THREE.Mesh(
         new THREE.SphereGeometry(size * 0.08, 8, 6),
@@ -1384,7 +1366,7 @@
   }
 
   /* ================================================================
-     СОСТОЯНИЕ ИГРЫ (без паники, без скрытности)
+     СОСТОЯНИЕ ИГРЫ
      ================================================================ */
   const state = {
     running: false,
@@ -1393,37 +1375,156 @@
     flashlightOn: false,
     playerX: 0,
     playerZ: 0,
+
+    /* Текущие сглаженные углы камеры */
     yaw: 0,
     pitch: 0.09,
+    /* Целевые углы (устанавливаются напрямую из тача) */
+    yawTarget: 0,
+    pitchTarget: 0.09,
+
     cameraY: 1.7,
     targetCameraY: 1.7,
     bobPhase: 0,
     bobAmount: 0,
-    movingForward: false,
-    movingBack: false,
+
+    /* Вектор движения от джойстика: moveX — стрейф, moveY — вперёд/назад */
+    moveX: 0,
+    moveY: 0,
+
     playerMoved: 0,
     walkingSpeed: 4.5,
-    hintShown: { flashlight: false, forward: false },
+    hintShown: { flashlight: false },
     initialBeaconDist: Math.hypot(beaconPos.x, beaconPos.z)
   };
 
-  /* ================================================================
-     СЕНСОРНОЕ УПРАВЛЕНИЕ — ОБЗОР
-     ================================================================ */
-  let lookTouchId = null;
-  let lookLastX   = 0;
-  let lookLastY   = 0;
-
-  const LOOK_SENSITIVITY = 0.0045;
   const PITCH_MIN = -0.4;
   const PITCH_MAX =  1.4;
+
+  /* ================================================================
+     ПЛАВАЮЩИЙ ВИРТУАЛЬНЫЙ ДЖОЙСТИК (360°)
+     ================================================================ */
+  let joyTouchId = null;
+  let joyCenterX = 0;
+  let joyCenterY = 0;
+
+  const JOY_MAX_RADIUS = 44;   // максимальное смещение стика от центра
+  const JOY_DEADZONE   = 0.12; // мёртвая зона
+
+  function positionJoystickAt(clientX, clientY) {
+    /* clientX/Y — центр желаемого положения кольца.
+       Размеры кольца читаем из текущих размеров элемента. */
+    const w = joystick.offsetWidth  || 116;
+    const h = joystick.offsetHeight || 116;
+    joystick.style.setProperty('--joystick-x', (clientX - w / 2) + 'px');
+    joystick.style.setProperty('--joystick-y', (clientY - h / 2) + 'px');
+  }
+
+  function resetJoystickVisual() {
+    joystickKnob.style.removeProperty('--knob-x');
+    joystickKnob.style.removeProperty('--knob-y');
+    joystick.style.removeProperty('--joystick-x');
+    joystick.style.removeProperty('--joystick-y');
+  }
+
+  joystickZone.addEventListener('touchstart', function (e) {
+    if (joyTouchId !== null) return;
+    const t = e.changedTouches[0];
+    joyTouchId = t.identifier;
+    joyCenterX = t.clientX;
+    joyCenterY = t.clientY;
+
+    positionJoystickAt(joyCenterX, joyCenterY);
+    joystick.classList.add('is-active');
+
+    joystickKnob.style.setProperty('--knob-x', '0px');
+    joystickKnob.style.setProperty('--knob-y', '0px');
+
+    state.moveX = 0;
+    state.moveY = 0;
+
+    e.preventDefault();
+  }, { passive: false });
+
+  joystickZone.addEventListener('touchmove', function (e) {
+    if (joyTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier !== joyTouchId) continue;
+
+      let dx = t.clientX - joyCenterX;
+      let dy = t.clientY - joyCenterY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > JOY_MAX_RADIUS) {
+        const scale = JOY_MAX_RADIUS / dist;
+        dx *= scale;
+        dy *= scale;
+      }
+
+      joystickKnob.style.setProperty('--knob-x', dx.toFixed(1) + 'px');
+      joystickKnob.style.setProperty('--knob-y', dy.toFixed(1) + 'px');
+
+      /* Нормализованный вектор [-1..1], с мёртвой зоной */
+      let nx = dx / JOY_MAX_RADIUS;
+      let ny = dy / JOY_MAX_RADIUS;
+      const mag = Math.hypot(nx, ny);
+
+      if (mag < JOY_DEADZONE) {
+        state.moveX = 0;
+        state.moveY = 0;
+      } else {
+        /* Плавный выход из мёртвой зоны */
+        const remap = (mag - JOY_DEADZONE) / (1 - JOY_DEADZONE);
+        const norm  = remap / mag;
+        state.moveX = nx * norm;
+        state.moveY = ny * norm;
+      }
+
+      e.preventDefault();
+      return;
+    }
+  }, { passive: false });
+
+  function endJoystickTouch(e) {
+    if (joyTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === joyTouchId) {
+        joyTouchId = null;
+        joystick.classList.remove('is-active');
+        state.moveX = 0;
+        state.moveY = 0;
+        resetJoystickVisual();
+        break;
+      }
+    }
+  }
+
+  joystickZone.addEventListener('touchend',    endJoystickTouch, { passive: false });
+  joystickZone.addEventListener('touchcancel', endJoystickTouch, { passive: false });
+
+  /* ================================================================
+     СЕНСОРНЫЙ ОБЗОР С ИНЕРЦИЕЙ
+     ================================================================ */
+  let lookTouchId  = null;
+  let lookLastX    = 0;
+  let lookLastY    = 0;
+  let lookLastTime = 0;
+  let lookVelX     = 0;  // рад/сек
+  let lookVelY     = 0;
+
+  const LOOK_SENSITIVITY = 0.005;
+  const LOOK_MAX_VELOCITY = 4.5; // рад/сек — ограничение инерции
 
   lookZone.addEventListener('touchstart', function (e) {
     if (lookTouchId !== null) return;
     const t = e.changedTouches[0];
-    lookTouchId = t.identifier;
-    lookLastX = t.clientX;
-    lookLastY = t.clientY;
+    lookTouchId  = t.identifier;
+    lookLastX    = t.clientX;
+    lookLastY    = t.clientY;
+    lookLastTime = performance.now();
+    lookVelX     = 0;
+    lookVelY     = 0;
     e.preventDefault();
   }, { passive: false });
 
@@ -1432,83 +1533,48 @@
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       if (t.identifier !== lookTouchId) continue;
+
+      const now = performance.now();
+      const dt  = Math.max(1, now - lookLastTime) / 1000;
+
       const dx = t.clientX - lookLastX;
       const dy = t.clientY - lookLastY;
-      lookLastX = t.clientX;
-      lookLastY = t.clientY;
+      lookLastX    = t.clientX;
+      lookLastY    = t.clientY;
+      lookLastTime = now;
 
-      state.yaw -= dx * LOOK_SENSITIVITY;
-      state.pitch -= dy * LOOK_SENSITIVITY;
+      state.yawTarget   -= dx * LOOK_SENSITIVITY;
+      state.pitchTarget -= dy * LOOK_SENSITIVITY;
 
-      if (state.pitch < PITCH_MIN) state.pitch = PITCH_MIN;
-      if (state.pitch > PITCH_MAX) state.pitch = PITCH_MAX;
+      /* Мгновенная угловая скорость для инерции при отпускании */
+      lookVelX = -dx * LOOK_SENSITIVITY / dt;
+      lookVelY = -dy * LOOK_SENSITIVITY / dt;
+
+      if (lookVelX >  LOOK_MAX_VELOCITY) lookVelX =  LOOK_MAX_VELOCITY;
+      if (lookVelX < -LOOK_MAX_VELOCITY) lookVelX = -LOOK_MAX_VELOCITY;
+      if (lookVelY >  LOOK_MAX_VELOCITY) lookVelY =  LOOK_MAX_VELOCITY;
+      if (lookVelY < -LOOK_MAX_VELOCITY) lookVelY = -LOOK_MAX_VELOCITY;
+
+      if (state.pitchTarget < PITCH_MIN) state.pitchTarget = PITCH_MIN;
+      if (state.pitchTarget > PITCH_MAX) state.pitchTarget = PITCH_MAX;
 
       e.preventDefault();
       return;
     }
   }, { passive: false });
 
-  lookZone.addEventListener('touchend', function (e) {
+  function endLookTouch(e) {
+    if (lookTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier === lookTouchId) {
         lookTouchId = null;
         break;
       }
     }
-  }, { passive: false });
-
-  lookZone.addEventListener('touchcancel', function () {
-    lookTouchId = null;
-  });
-
-  /* ================================================================
-     КНОПКИ ДВИЖЕНИЯ
-     ================================================================ */
-  function bindHoldButton(btn, onDown, onUp) {
-    if (!btn) return;
-    btn.addEventListener('touchstart', function (e) {
-      e.preventDefault();
-      btn.classList.add('is-on');
-      onDown();
-    }, { passive: false });
-
-    btn.addEventListener('touchend', function (e) {
-      e.preventDefault();
-      btn.classList.remove('is-on');
-      onUp();
-    }, { passive: false });
-
-    btn.addEventListener('touchcancel', function () {
-      btn.classList.remove('is-on');
-      onUp();
-    }, { passive: false });
-
-    btn.addEventListener('mousedown', function (e) {
-      e.preventDefault();
-      btn.classList.add('is-on');
-      onDown();
-    });
-    btn.addEventListener('mouseup', function () {
-      btn.classList.remove('is-on');
-      onUp();
-    });
-    btn.addEventListener('mouseleave', function () {
-      btn.classList.remove('is-on');
-      onUp();
-    });
   }
 
-  bindHoldButton(
-    btnForward,
-    function () { state.movingForward = true; },
-    function () { state.movingForward = false; }
-  );
-
-  bindHoldButton(
-    btnBack,
-    function () { state.movingBack = true; },
-    function () { state.movingBack = false; }
-  );
+  lookZone.addEventListener('touchend',    endLookTouch, { passive: false });
+  lookZone.addEventListener('touchcancel', function () { lookTouchId = null; }, { passive: false });
 
   /* ================================================================
      КНОПКА «ФОНАРЬ»
@@ -1541,6 +1607,46 @@
   }
 
   /* ================================================================
+     КНОПКА «БЕЗ ИНТЕРФЕЙСА»
+     ================================================================ */
+  function resetJoystickOnUiHide() {
+    if (joyTouchId !== null) {
+      joyTouchId = null;
+      joystick.classList.remove('is-active');
+      state.moveX = 0;
+      state.moveY = 0;
+      resetJoystickVisual();
+    }
+    if (lookTouchId !== null) {
+      lookTouchId = null;
+      lookVelX = 0;
+      lookVelY = 0;
+    }
+  }
+
+  function toggleUI() {
+    document.body.classList.toggle('ui-hidden');
+    if (document.body.classList.contains('ui-hidden')) {
+      resetJoystickOnUiHide();
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate(10); } catch (e) {}
+    }
+  }
+
+  if (btnUiToggle) {
+    btnUiToggle.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      toggleUI();
+    }, { passive: false });
+
+    btnUiToggle.addEventListener('click', function (e) {
+      e.preventDefault();
+      toggleUI();
+    });
+  }
+
+  /* ================================================================
      СТАРТ / КОНЕЦ
      ================================================================ */
   function startGame() {
@@ -1550,27 +1656,36 @@
     state.flashlightOn   = false;
     state.playerX        = 0;
     state.playerZ        = 0;
-    state.yaw            = Math.atan2(-beaconPos.x, -beaconPos.z);
-    state.pitch          = 0.09;
+
+    const initYaw = Math.atan2(-beaconPos.x, -beaconPos.z);
+    state.yaw        = initYaw;
+    state.yawTarget  = initYaw;
+    state.pitch      = 0.09;
+    state.pitchTarget = 0.09;
+
+    lookVelX = 0;
+    lookVelY = 0;
+
     state.cameraY        = 1.7;
     state.targetCameraY  = 1.7;
     state.bobPhase       = 0;
     state.bobAmount      = 0;
-    state.movingForward  = false;
-    state.movingBack     = false;
+    state.moveX          = 0;
+    state.moveY          = 0;
     state.playerMoved    = 0;
-    state.hintShown      = { flashlight: false, forward: false };
+    state.hintShown      = { flashlight: false };
+
+    resetJoystickVisual();
+    joystick.classList.remove('is-active');
+    joyTouchId  = null;
+    lookTouchId = null;
 
     if (btnFlashlight) {
       btnFlashlight.classList.remove('is-on', 'active', 'is-hint');
       btnFlashlight.classList.add('is-hint');
     }
-    if (btnForward) {
-      btnForward.classList.remove('is-on', 'is-hint');
-    }
-    if (btnBack) {
-      btnBack.classList.remove('is-on');
-    }
+
+    document.body.classList.remove('ui-hidden');
 
     camera.position.set(0, 1.7, 0);
     camera.fov = 75;
@@ -1584,9 +1699,6 @@
     startScreen.classList.add('hidden');
     endScreen.classList.add('hidden');
     endScreen.classList.remove('win');
-
-    document.body.classList.remove('is-panic');
-    document.body.style.setProperty('--panic-level', '0');
 
     initAudio();
     resumeAudio();
@@ -1604,8 +1716,9 @@
     endScreen.classList.toggle('win', won);
     endScreen.classList.remove('hidden');
 
-    document.body.classList.remove('is-panic');
-    document.body.style.setProperty('--panic-level', '0');
+    document.body.classList.remove('ui-hidden');
+
+    resetJoystickOnUiHide();
 
     if (navigator.vibrate) {
       if (won) navigator.vibrate([100, 50, 100]);
@@ -1672,31 +1785,74 @@
         btnFlashlight.classList.remove('is-hint');
       }
     }
-
-    if (btnForward) {
-      if (state.playerMoved < 5 && !state.hintShown.forward) {
-        btnForward.classList.add('is-hint');
-      } else {
-        btnForward.classList.remove('is-hint');
-        if (state.playerMoved >= 5) state.hintShown.forward = true;
-      }
-    }
   }
 
   /* ================================================================
-     ОСНОВНОЕ ОБНОВЛЕНИЕ (без паники)
+     ОБНОВЛЕНИЕ КАМЕРЫ (сглаживание + инерция)
+     ================================================================ */
+  function updateCameraLook(dt) {
+    /* Инерция: если палец не на экране обзора — углы продолжают
+       докручиваться с затухающей скоростью */
+    if (lookTouchId === null) {
+      if (Math.abs(lookVelX) > 0.001 || Math.abs(lookVelY) > 0.001) {
+        state.yawTarget   += lookVelX * dt;
+        state.pitchTarget += lookVelY * dt;
+
+        /* Экспоненциальное затухание (frame-rate независимое) */
+        const decay = Math.exp(-5.5 * dt);
+        lookVelX *= decay;
+        lookVelY *= decay;
+
+        /* Обрезаем хвосты */
+        if (Math.abs(lookVelX) < 0.01) lookVelX = 0;
+        if (Math.abs(lookVelY) < 0.01) lookVelY = 0;
+
+        if (state.pitchTarget < PITCH_MIN) state.pitchTarget = PITCH_MIN;
+        if (state.pitchTarget > PITCH_MAX) state.pitchTarget = PITCH_MAX;
+      }
+    }
+
+    /* Плавное сглаживание фактического угла к целевому */
+    const smooth = 1 - Math.exp(-22 * dt);
+    state.yaw   += (state.yawTarget   - state.yaw)   * smooth;
+    state.pitch += (state.pitchTarget - state.pitch) * smooth;
+  }
+
+  /* ================================================================
+     ОСНОВНОЕ ОБНОВЛЕНИЕ
      ================================================================ */
   function update(dt) {
-    const speed = state.walkingSpeed;
-    const moveDir = (state.movingForward ? 1 : 0) - (state.movingBack ? 1 : 0);
+    /* --- Обзор (сглаживание + инерция) --- */
+    updateCameraLook(dt);
 
-    if (moveDir !== 0) {
-      const forwardX = -Math.sin(state.yaw);
-      const forwardZ = -Math.cos(state.yaw);
+    /* --- Движение по джойстику (360°) --- */
+    const forwardInput = -state.moveY; // вверх джойстика = вперёд
+    const strafeInput  =  state.moveX; // вправо джойстика = стрейф вправо
+    const inputMag     = Math.hypot(forwardInput, strafeInput);
 
-      let nx = state.playerX + forwardX * speed * dt * moveDir;
-      let nz = state.playerZ + forwardZ * speed * dt * moveDir;
+    if (inputMag > 0.01) {
+      /* Мировые направления относительно текущего yaw камеры */
+      const fx = -Math.sin(state.yaw);
+      const fz = -Math.cos(state.yaw);
+      const rx =  Math.cos(state.yaw);
+      const rz = -Math.sin(state.yaw);
 
+      const speed = state.walkingSpeed;
+
+      /* Скорость пропорциональна отклонению стика,
+         направление — комбинация forward + strafe,
+         нормализованная, чтобы диагональ не была быстрее */
+      const normF = forwardInput / inputMag;
+      const normS = strafeInput  / inputMag;
+      const cappedMag = Math.min(1, inputMag);
+
+      const vx = (fx * normF + rx * normS) * speed * cappedMag;
+      const vz = (fz * normF + rz * normS) * speed * cappedMag;
+
+      let nx = state.playerX + vx * dt;
+      let nz = state.playerZ + vz * dt;
+
+      /* Выталкивание из камней */
       for (let i = 0; i < rockPositions.length; i++) {
         const rp = rockPositions[i];
         const dx = nx - rp.x;
@@ -1710,6 +1866,7 @@
         }
       }
 
+      /* Выталкивание из гигантов */
       for (let i = 0; i < megastructures.length; i++) {
         const m = megastructures[i];
         const dx = nx - m.position.x;
@@ -1723,6 +1880,7 @@
         }
       }
 
+      /* Ограничение по границе мира */
       const maxR = 420;
       const rr = Math.hypot(nx, nz);
       if (rr > maxR) {
@@ -1732,14 +1890,16 @@
 
       state.playerX = nx;
       state.playerZ = nz;
-      state.playerMoved += Math.abs(moveDir) * speed * dt;
+      state.playerMoved += cappedMag * speed * dt;
 
-      state.bobPhase  += dt * speed * 2.8;
+      /* Покачивание камеры при ходьбе */
+      state.bobPhase  += dt * speed * 2.8 * Math.max(0.4, cappedMag);
       state.bobAmount  = Math.min(1, state.bobAmount + dt * 5);
     } else {
       state.bobAmount = Math.max(0, state.bobAmount - dt * 4);
     }
 
+    /* --- Высота камеры по рельефу --- */
     const tY = terrainHeight(state.playerX, state.playerZ);
     state.targetCameraY = tY + 1.7;
     state.cameraY += (state.targetCameraY - state.cameraY) * Math.min(1, dt * 8);
@@ -1755,7 +1915,7 @@
     const euler = new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler);
 
-    /* Батарея */
+    /* --- Батарея / фонарь --- */
     if (state.flashlightOn) {
       state.battery = Math.max(0, state.battery - dt * 0.028);
       if (state.battery <= 0) {
@@ -1782,7 +1942,7 @@
       .copy(camera.position)
       .addScaledVector(flashDir, 20);
 
-    /* Победа при достижении маяка */
+    /* --- Победа --- */
     const distToBeacon = Math.hypot(
       beaconPos.x - state.playerX,
       beaconPos.z - state.playerZ
@@ -1800,7 +1960,6 @@
      АНИМАЦИЯ МИРА
      ================================================================ */
   function animateWorld(dt) {
-    /* --- Гиганты --- */
     for (let i = 0; i < animatables.length; i++) {
       const a = animatables[i];
       const t = state.gameTime + a.phase;
@@ -1827,32 +1986,27 @@
       }
     }
 
-    /* --- Левиафаны --- */
     for (let i = 0; i < leviathans.length; i++) {
       const lev = leviathans[i];
       lev.group.position.x += lev.driftSpeed * dt;
 
-      /* Оборачиваем по кругу */
       if (lev.group.position.x > 900) {
         lev.group.position.x = -900;
         lev.group.position.z = -200 - Math.random() * 350;
         lev.group.position.y = 160 + Math.random() * 80;
       }
 
-      /* Плавное покачивание */
       lev.group.rotation.z = Math.sin(state.gameTime * 0.35 + lev.phase) * 0.08;
       lev.group.rotation.y = Math.sin(state.gameTime * 0.22 + lev.phase) * 0.06;
       lev.group.position.y = lev.baseY +
         Math.sin(state.gameTime * 0.3 + lev.phase) * 6;
 
-      /* Пульсация светящихся точек */
       for (let j = 0; j < lev.dots.length; j++) {
         const dot = lev.dots[j];
         dot.material.opacity = 0.55 + Math.sin(state.gameTime * 2.2 + j + lev.phase) * 0.4;
       }
     }
 
-    /* --- Частицы --- */
     const pArr = particleGeo.attributes.position.array;
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const v = particleVelocities[i];
@@ -1874,13 +2028,11 @@
     }
     particleGeo.attributes.position.needsUpdate = true;
 
-    /* --- Маяк --- */
     const beamPulse = 0.85 + Math.sin(state.gameTime * 0.6) * 0.15;
     beamMat.opacity = 0.32 * beamPulse;
     const s = 1 + Math.sin(state.gameTime * 1.2) * 0.08;
     glow.scale.set(s, s, s);
 
-    /* --- Молнии --- */
     lightningTimer -= dt;
     if (lightningTimer <= 0 && lightningActive <= 0) {
       lightningActive    = 0.15 + Math.random() * 0.2;
@@ -1937,31 +2089,54 @@
   }
 
   /* ================================================================
-     РЕСАЙЗ
+     РЕСАЙЗ / ОРИЕНТАЦИЯ
      ================================================================ */
   function onResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
+
     if (composer) {
       composer.setSize(window.innerWidth, window.innerHeight);
     }
     if (bloomPassRef && bloomPassRef.setSize) {
       bloomPassRef.setSize(window.innerWidth, window.innerHeight);
     }
+
+    /* При смене ориентации сбрасываем позицию джойстика,
+       чтобы он вернулся в корректный угол */
+    if (joyTouchId === null) {
+      resetJoystickVisual();
+      joystick.classList.remove('is-active');
+      state.moveX = 0;
+      state.moveY = 0;
+    }
   }
 
   window.addEventListener('resize', onResize);
 
   window.addEventListener('orientationchange', function () {
-    setTimeout(onResize, 200);
+    setTimeout(onResize, 180);
+    setTimeout(onResize, 420);
   });
+
+  if (window.screen && window.screen.orientation &&
+      typeof window.screen.orientation.addEventListener === 'function') {
+    window.screen.orientation.addEventListener('change', function () {
+      setTimeout(onResize, 180);
+    });
+  }
 
   /* ================================================================
      СТАРТОВЫЙ РАКУРС
      ================================================================ */
-  state.yaw   = Math.atan2(-beaconPos.x, -beaconPos.z);
-  state.pitch = 0.09;
+  const initYaw = Math.atan2(-beaconPos.x, -beaconPos.z);
+  state.yaw         = initYaw;
+  state.yawTarget   = initYaw;
+  state.pitch       = 0.09;
+  state.pitchTarget = 0.09;
 
   const startEuler = new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ');
   camera.quaternion.setFromEuler(startEuler);

@@ -1,10 +1,9 @@
 /* ================================================================
    MEGALOPHOBIA — style.css
-   Мобильный вертикальный интерфейс (Android / Three.js)
+   Мобильный интерфейс: портрет / ландшафт, виртуальный джойстик
+   в стиле MOBA и режим «Без интерфейса».
    ================================================================ */
 
-/* --- Регистрируем кастомное свойство паники, чтобы его можно было
-       анимировать и плавно интерполировать (Chrome / Android WebView) --- */
 @property --panic-level {
   syntax: '<number>';
   inherits: true;
@@ -15,7 +14,6 @@
    1. ПЕРЕМЕННЫЕ
    ================================================================ */
 :root {
-  /* --- Графитовая палитра --- */
   --bg-deep: #04060a;
   --graphite-900: #0a0d12;
   --graphite-700: #141a21;
@@ -26,12 +24,10 @@
   --stroke: rgba(255, 255, 255, 0.16);
   --stroke-soft: rgba(255, 255, 255, 0.08);
 
-  /* --- Текст --- */
   --text: #d9dee5;
   --text-dim: #8a929d;
   --text-faint: #59606b;
 
-  /* --- Акценты --- */
   --gold: #c9a24a;
   --gold-bright: #e8c674;
   --gold-deep: #7d5f20;
@@ -45,18 +41,20 @@
   --battery: #d9c07a;
   --battery-deep: #6b5a22;
 
-  /* --- Уровень паники: 0…1, задаётся из game.js --- */
   --panic-level: 0;
 
-  /* --- Безопасные зоны экрана --- */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  /* --- Размытие стеклянных панелей --- */
   --ui-blur: blur(16px) saturate(135%);
   --ui-blur-soft: blur(8px) saturate(120%);
+
+  /* Виртуальный джойстик: размеры */
+  --joy-size: 116px;
+  --joy-knob-size: 48px;
+  --joy-radius: 58px; /* = --joy-size / 2 */
 }
 
 /* ================================================================
@@ -93,7 +91,6 @@ body {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 
-  /* Полная блокировка выделения, скролла, зума и системных жестов */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -125,7 +122,7 @@ svg {
 }
 
 /* ================================================================
-   3. 3D-СЦЕНА (canvas)
+   3. 3D-СЦЕНА
    ================================================================ */
 #game {
   position: fixed;
@@ -140,14 +137,13 @@ svg {
 }
 
 /* ================================================================
-   4. ВИНЬЕТКА + ЭФФЕКТ ПАНИКИ
+   4. ВИНЬЕТКА
    ================================================================ */
 .vignette {
   position: fixed;
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  /* Постоянная тёмная кинематографичная виньетка */
   background:
     radial-gradient(
       ellipse 105% 85% at 50% 50%,
@@ -157,90 +153,88 @@ svg {
     );
 }
 
-/* Сгущающаяся алая виньетка, управляется переменной --panic-level */
-.vignette::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
+/* ================================================================
+   5. КНОПКА СКРЫТИЯ ИНТЕРФЕЙСА («Без интерфейса»)
+   ================================================================ */
+.ui-toggle-btn {
+  position: fixed;
+  z-index: 30;
+  top: calc(var(--safe-top) + 14px);
+  right: calc(var(--safe-right) + 14px);
+
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 12px;
+
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+
+  background: linear-gradient(
+    180deg,
+    rgba(30, 40, 52, 0.62) 0%,
+    rgba(10, 14, 18, 0.55) 100%
+  );
+  -webkit-backdrop-filter: var(--ui-blur-soft);
+  backdrop-filter: var(--ui-blur-soft);
+
+  border: 1px solid var(--stroke-soft);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.4);
+
+  transition:
+    opacity 0.35s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.12s ease,
+    box-shadow 0.2s ease;
+}
+
+.ui-toggle-btn svg {
   pointer-events: none;
-  background:
-    radial-gradient(
-      ellipse 96% 78% at 50% 50%,
-      rgba(140, 18, 12, 0) 26%,
-      rgba(150, 22, 15, 0.34) 62%,
-      rgba(120, 14, 10, 0.68) 84%,
-      rgba(70, 6, 5, 0.92) 100%
-    );
-  opacity: var(--panic-level, 0);
-  transition: opacity 0.35s ease-out;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
 }
 
-/* Пульсация виньетки при высоком страхе */
-@keyframes panicPulse {
-  0%,
-  100% {
-    opacity: var(--panic-level, 0);
-  }
-  50% {
-    opacity: calc(var(--panic-level, 0) * 1.45);
-  }
+.ui-toggle-btn:active {
+  transform: scale(0.92);
+  color: var(--gold-bright);
+  border-color: rgba(201, 162, 74, 0.55);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.55),
+    0 0 22px rgba(201, 162, 74, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.45);
 }
 
-body.is-panic .vignette::after {
-  animation: panicPulse 2.1s ease-in-out infinite;
+/* В режиме «Без интерфейса» кнопка становится приглушённой */
+body.ui-hidden .ui-toggle-btn {
+  opacity: 0.42;
 }
-
-/* Лёгкая CSS-дрожь экрана при высоком уровне паники */
-@keyframes panicShake {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  12% {
-    transform: translate3d(-1.4px, 0.9px, 0);
-  }
-  25% {
-    transform: translate3d(1.2px, -1px, 0);
-  }
-  38% {
-    transform: translate3d(-1px, -0.8px, 0);
-  }
-  50% {
-    transform: translate3d(1.1px, 0.9px, 0);
-  }
-  62% {
-    transform: translate3d(-0.9px, 0.7px, 0);
-  }
-  75% {
-    transform: translate3d(0.8px, -0.7px, 0);
-  }
-  88% {
-    transform: translate3d(-0.6px, 0.5px, 0);
-  }
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-body.is-panic #game {
-  animation: panicShake 0.62s linear infinite;
+body.ui-hidden .ui-toggle-btn:hover,
+body.ui-hidden .ui-toggle-btn:active {
+  opacity: 1;
 }
 
 /* ================================================================
-   5. ВЕРХНИЙ HUD
+   6. ВЕРХНИЙ HUD
    ================================================================ */
 .hud {
   position: fixed;
   z-index: 20;
   top: calc(var(--safe-top) + 14px);
   left: calc(var(--safe-left) + 14px);
-  right: calc(var(--safe-right) + 14px);
+  /* Оставляем место справа под кнопку скрытия интерфейса (40px + 14px + зазор) */
+  right: calc(var(--safe-right) + 68px);
 
   display: flex;
   flex-direction: column;
   gap: 8px;
 
   pointer-events: none;
-  transition: opacity 0.4s ease;
+  transition: opacity 0.4s ease, visibility 0.4s ease;
 }
 
 .hud-row {
@@ -265,7 +259,6 @@ body.is-panic #game {
   transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
-/* Иконка */
 .hud-icon {
   flex: 0 0 auto;
   width: 30px;
@@ -282,21 +275,15 @@ body.is-panic #game {
   color: var(--text-dim);
 }
 
-/* Цветовое кодирование строк HUD */
 .hud-row:nth-child(1) .hud-icon {
   color: var(--beacon);
   text-shadow: 0 0 12px rgba(79, 209, 197, 0.55);
 }
 .hud-row:nth-child(2) .hud-icon {
-  color: #d24a3e;
-  text-shadow: 0 0 12px rgba(179, 39, 31, 0.6);
-}
-.hud-row:nth-child(3) .hud-icon {
   color: var(--battery);
   text-shadow: 0 0 12px rgba(217, 192, 122, 0.5);
 }
 
-/* Обёртка шкалы: метка + значение сверху, полоса снизу */
 .hud-bar-wrap {
   flex: 1 1 auto;
   min-width: 0;
@@ -354,7 +341,6 @@ body.is-panic #game {
   will-change: width;
 }
 
-/* Блик сверху — «стеклянный» объём */
 .hud-bar-fill::after {
   content: "";
   position: absolute;
@@ -369,36 +355,18 @@ body.is-panic #game {
   pointer-events: none;
 }
 
-/* --- Прогресс до маяка --- */
 .hud-bar-fill.beacon {
   background: linear-gradient(90deg, var(--beacon-deep) 0%, var(--beacon) 100%);
   box-shadow: 0 0 12px rgba(79, 209, 197, 0.5);
 }
 
-/* --- Шкала паники --- */
-.hud-bar-fill.panic {
-  background: linear-gradient(90deg, var(--panic-deep) 0%, #d1382d 100%);
-  box-shadow: 0 0 12px rgba(179, 39, 31, 0.55);
-}
-
-/* --- Заряд фонаря --- */
 .hud-bar-fill.battery {
   background: linear-gradient(90deg, var(--battery-deep) 0%, var(--battery) 100%);
   box-shadow: 0 0 12px rgba(217, 192, 122, 0.45);
 }
 
-/* Подсветка строки паники при высоком страхе */
-body.is-panic .hud-row:nth-child(2) {
-  border-color: rgba(179, 39, 31, 0.5);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.5),
-    0 0 26px rgba(179, 39, 31, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -2px 8px rgba(0, 0, 0, 0.45);
-}
-
 /* ================================================================
-   6. СЕНСОРНОЕ УПРАВЛЕНИЕ — КОНТЕЙНЕР
+   7. СЕНСОРНОЕ УПРАВЛЕНИЕ — КОНТЕЙНЕР
    ================================================================ */
 .controls {
   position: fixed;
@@ -409,23 +377,24 @@ body.is-panic .hud-row:nth-child(2) {
 }
 
 /* ----------------------------------------------------------------
-   6.1. ЗОНА ОБЗОРА (правая половина экрана)
+   7.1. ЗОНА ОБЗОРА (правая половина экрана)
    ---------------------------------------------------------------- */
 .look-zone {
   position: absolute;
   left: 50%;
-  right: 0;
+  width: 50%;
   top: 0;
   bottom: 0;
   z-index: 1;
   pointer-events: auto;
   touch-action: none;
+  transition: left 0.4s ease, width 0.4s ease;
 }
 
 .look-hint {
   position: absolute;
   right: calc(var(--safe-right) + 24px);
-  bottom: calc(var(--safe-bottom) + 236px);
+  bottom: calc(var(--safe-bottom) + 150px);
 
   font-size: 9px;
   font-weight: 700;
@@ -439,112 +408,122 @@ body.is-panic .hud-row:nth-child(2) {
 }
 
 /* ----------------------------------------------------------------
-   6.2. ЗОНА ДВИЖЕНИЯ (левый нижний угол)
+   7.2. ЗОНА ВИРТУАЛЬНОГО ДЖОЙСТИКА (левая половина экрана)
    ---------------------------------------------------------------- */
-.move-zone {
+.joystick-zone {
   position: absolute;
+  left: 0;
+  top: 0;
+  width: 50%;
+  height: 100%;
   z-index: 2;
-  left: calc(var(--safe-left) + 16px);
-  bottom: calc(var(--safe-bottom) + 26px);
-
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-
-  pointer-events: none;
+  pointer-events: auto;
+  touch-action: none;
+  overflow: hidden;
+  transition: opacity 0.4s ease, visibility 0.4s ease;
 }
 
-.move-btn {
-  position: relative;
-  width: 84px;
-  height: 84px;
+/* --- Кольцо джойстика --- */
+.joystick {
+  position: absolute;
+  width: var(--joy-size);
+  height: var(--joy-size);
+
+  /* По умолчанию: левый нижний угол зоны */
+  left: var(--joystick-x, calc(40px + var(--safe-left)));
+  top: var(--joystick-y, calc(100% - var(--joy-size) - 40px - var(--safe-bottom)));
+
   border-radius: 50%;
-  padding: 0;
+  pointer-events: none;
+  z-index: 2;
 
-  display: grid;
-  place-items: center;
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.05) 0%,
+      rgba(22, 30, 42, 0.28) 55%,
+      rgba(9, 13, 18, 0.55) 100%
+    );
+  -webkit-backdrop-filter: blur(4px) saturate(120%);
+  backdrop-filter: blur(4px) saturate(120%);
 
-  pointer-events: auto;
-  color: var(--text);
-
-  background: linear-gradient(
-    180deg,
-    rgba(40, 48, 58, 0.66) 0%,
-    rgba(13, 16, 21, 0.66) 100%
-  );
-  -webkit-backdrop-filter: var(--ui-blur);
-  backdrop-filter: var(--ui-blur);
-
-  border: 1px solid var(--stroke);
-
-  /* Объёмная рамка: внешняя тень + верхний блик + нижняя «ямка» */
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.6),
-    0 3px 0 rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 -7px 16px rgba(0, 0, 0, 0.55),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 6px 18px rgba(0, 0, 0, 0.5),
+    0 0 22px rgba(160, 200, 240, 0.08),
+    inset 0 0 24px rgba(0, 0, 0, 0.45);
+
+  opacity: 0.55;
 
   transition:
-    transform 0.1s ease,
-    box-shadow 0.18s ease,
-    border-color 0.18s ease,
-    background 0.18s ease,
-    color 0.18s ease;
+    left 0.22s cubic-bezier(0.22, 0.9, 0.24, 1),
+    top 0.22s cubic-bezier(0.22, 0.9, 0.24, 1),
+    opacity 0.25s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
 }
 
-.move-btn svg {
+/* --- Активное состояние кольца: яркая золотистая подсветка --- */
+.joystick.is-active {
+  opacity: 1;
+  border-color: rgba(201, 162, 74, 0.68);
+  box-shadow:
+    0 0 0 1px rgba(201, 162, 74, 0.28),
+    0 6px 22px rgba(0, 0, 0, 0.55),
+    0 0 34px rgba(232, 198, 116, 0.42),
+    0 0 72px rgba(232, 198, 116, 0.18),
+    inset 0 0 24px rgba(0, 0, 0, 0.5),
+    inset 0 0 14px rgba(232, 198, 116, 0.14);
+}
+
+/* --- Внутренний стик --- */
+.joystick-knob {
+  position: absolute;
+  width: var(--joy-knob-size);
+  height: var(--joy-knob-size);
+  left: 50%;
+  top: 50%;
+  margin-left: calc(var(--joy-knob-size) / -2);
+  margin-top: calc(var(--joy-knob-size) / -2);
+
+  border-radius: 50%;
   pointer-events: none;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8));
-  transition: transform 0.1s ease;
-}
 
-/* Тактильный отклик при касании */
-.move-btn:active {
-  transform: scale(0.93);
-  border-color: rgba(201, 162, 74, 0.6);
-  background: linear-gradient(
-    180deg,
-    rgba(62, 50, 24, 0.72) 0%,
-    rgba(18, 14, 8, 0.74) 100%
-  );
+  background:
+    radial-gradient(
+      circle at 35% 30%,
+      rgba(255, 255, 255, 0.88) 0%,
+      rgba(206, 220, 234, 0.45) 42%,
+      rgba(92, 112, 132, 0.62) 100%
+    );
+  border: 1px solid rgba(255, 255, 255, 0.38);
   box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.65),
-    0 0 0 rgba(0, 0, 0, 0),
-    0 0 30px rgba(201, 162, 74, 0.4),
-    inset 0 2px 8px rgba(0, 0, 0, 0.6),
-    inset 0 -3px 10px rgba(0, 0, 0, 0.5);
+    0 4px 12px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(180, 220, 255, 0.25),
+    inset 0 1px 2px rgba(255, 255, 255, 0.55),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35);
+
+  transform: translate(var(--knob-x, 0px), var(--knob-y, 0px));
+
+  transition:
+    transform 0.06s linear,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease;
 }
 
-.move-btn:active svg {
-  transform: scale(0.92);
-}
-
-/* Активное удержание (.is-on) — мягкая подсветка */
-.move-btn.is-on {
-  border-color: rgba(201, 162, 74, 0.65);
-  color: var(--gold-bright);
-
-  background: linear-gradient(
-    180deg,
-    rgba(64, 52, 24, 0.74) 0%,
-    rgba(19, 15, 9, 0.76) 100%
-  );
-
+.joystick.is-active .joystick-knob {
+  border-color: rgba(232, 198, 116, 0.62);
   box-shadow:
-    0 0 28px rgba(201, 162, 74, 0.38),
-    0 10px 26px rgba(0, 0, 0, 0.6),
-    0 3px 0 rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -7px 16px rgba(0, 0, 0, 0.55);
-}
-
-.move-btn.is-on svg {
-  filter: drop-shadow(0 0 10px rgba(232, 198, 116, 0.75));
+    0 4px 14px rgba(0, 0, 0, 0.6),
+    0 0 28px rgba(232, 198, 116, 0.55),
+    inset 0 1px 2px rgba(255, 255, 255, 0.68),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35);
 }
 
 /* ----------------------------------------------------------------
-   6.3. ЗОНА ДЕЙСТВИЙ (правый нижний угол)
+   7.3. ЗОНА ДЕЙСТВИЙ (правый нижний угол)
    ---------------------------------------------------------------- */
 .action-zone {
   position: absolute;
@@ -558,6 +537,7 @@ body.is-panic .hud-row:nth-child(2) {
   gap: 14px;
 
   pointer-events: none;
+  transition: opacity 0.4s ease, visibility 0.4s ease;
 }
 
 .action-btn {
@@ -583,7 +563,6 @@ body.is-panic .hud-row:nth-child(2) {
 
   border: 1px solid var(--stroke);
 
-  /* Объёмная рамка */
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.6),
     0 3px 0 rgba(0, 0, 0, 0.55),
@@ -610,7 +589,6 @@ body.is-panic .hud-row:nth-child(2) {
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
 }
 
-/* Тактильный отклик */
 .action-btn:active {
   transform: scale(0.94);
   border-color: rgba(201, 162, 74, 0.6);
@@ -626,24 +604,6 @@ body.is-panic .hud-row:nth-child(2) {
     inset 0 -3px 10px rgba(0, 0, 0, 0.5);
 }
 
-/* --- Кнопка «СКРЫТЬСЯ» в активном состоянии: холодное бирюзовое свечение --- */
-.action-btn.hide.is-on {
-  border-color: rgba(79, 209, 197, 0.6);
-  color: #b9f2ec;
-  background: linear-gradient(
-    180deg,
-    rgba(20, 62, 58, 0.78) 0%,
-    rgba(8, 20, 19, 0.8) 100%
-  );
-  box-shadow:
-    0 0 30px rgba(79, 209, 197, 0.35),
-    0 10px 26px rgba(0, 0, 0, 0.6),
-    0 3px 0 rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -7px 16px rgba(0, 0, 0, 0.55);
-}
-
-/* --- Кнопка «ФОНАРЬ» в активном состоянии: тёплое золотистое свечение --- */
 .action-btn.flashlight.is-on,
 .action-btn.flashlight.active {
   border-color: rgba(232, 198, 116, 0.65);
@@ -662,7 +622,7 @@ body.is-panic .hud-row:nth-child(2) {
 }
 
 /* ================================================================
-   7. ОВЕРЛЕИ (старт / поражение / победа)
+   8. ОВЕРЛЕИ (старт / поражение / победа)
    ================================================================ */
 .overlay {
   position: fixed;
@@ -700,7 +660,6 @@ body.is-panic .hud-row:nth-child(2) {
   pointer-events: none;
 }
 
-/* --- Стартовый экран: прозрачнее, чтобы была видна живая 3D-сцена --- */
 .start-screen {
   background:
     radial-gradient(
@@ -713,7 +672,6 @@ body.is-panic .hud-row:nth-child(2) {
   backdrop-filter: blur(3px) saturate(115%);
 }
 
-/* --- Экран поражения / победы --- */
 .end-screen {
   background:
     radial-gradient(
@@ -726,7 +684,6 @@ body.is-panic .hud-row:nth-child(2) {
   backdrop-filter: blur(10px) saturate(110%);
 }
 
-/* Победный вариант экрана (класс .win добавляет game.js) */
 .end-screen.win {
   background:
     radial-gradient(
@@ -746,7 +703,6 @@ body.is-panic .hud-row:nth-child(2) {
   color: var(--gold);
 }
 
-/* --- Содержимое оверлея --- */
 .overlay-content {
   display: flex;
   flex-direction: column;
@@ -756,7 +712,6 @@ body.is-panic .hud-row:nth-child(2) {
   max-width: 420px;
 }
 
-/* Появление содержимого при снятии .hidden */
 @keyframes overlayIn {
   from {
     opacity: 0;
@@ -772,7 +727,6 @@ body.is-panic .hud-row:nth-child(2) {
   animation: overlayIn 0.52s cubic-bezier(0.2, 0.85, 0.2, 1) both;
 }
 
-/* --- Заголовок --- */
 .title {
   margin: 0;
   font-size: clamp(30px, 9.5vw, 46px);
@@ -812,7 +766,6 @@ body.is-panic .hud-row:nth-child(2) {
     0 2px 0 rgba(0, 0, 0, 0.9);
 }
 
-/* --- Подзаголовок --- */
 .subtitle {
   margin: 0;
   font-size: 11px;
@@ -823,7 +776,6 @@ body.is-panic .hud-row:nth-child(2) {
   color: var(--text-dim);
 }
 
-/* --- Подсказка --- */
 .hint {
   margin: 0;
   max-width: 300px;
@@ -833,7 +785,6 @@ body.is-panic .hud-row:nth-child(2) {
   color: var(--text-dim);
 }
 
-/* Золотистый акцент для подсказок */
 .hint.is-hint,
 .is-hint {
   color: var(--gold);
@@ -845,7 +796,6 @@ body.is-panic .hud-row:nth-child(2) {
   opacity: 0.94;
 }
 
-/* --- Главная кнопка «ИГРАТЬ» / «ЗАНОВО» --- */
 @keyframes ctaPulse {
   0%,
   100% {
@@ -916,7 +866,110 @@ body.is-panic .hud-row:nth-child(2) {
 }
 
 /* ================================================================
-   8. АДАПТАЦИЯ ПОД НИЗКИЕ / ШИРОКИЕ ЭКРАНЫ
+   9. РЕЖИМ «БЕЗ ИНТЕРФЕЙСА» (body.ui-hidden)
+   ================================================================ */
+body.ui-hidden #hud,
+body.ui-hidden .joystick-zone,
+body.ui-hidden .action-zone {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body.ui-hidden .look-zone {
+  left: 0;
+  width: 100%;
+}
+
+body.ui-hidden .look-hint {
+  opacity: 0;
+}
+
+/* ================================================================
+   10. ГОРИЗОНТАЛЬНАЯ ОРИЕНТАЦИЯ (landscape)
+   ================================================================ */
+@media (orientation: landscape) {
+  /* HUD — одна горизонтальная строка сверху слева */
+  .hud {
+    flex-direction: row;
+    align-items: center;
+    right: auto;
+    width: auto;
+    max-width: 520px;
+    gap: 12px;
+  }
+
+  .hud-row {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 11px 6px 7px;
+    border-radius: 15px;
+  }
+
+  .hud-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  /* Кнопка «Без интерфейса» остаётся в правом верхнем углу */
+  .ui-toggle-btn {
+    width: 38px;
+    height: 38px;
+    top: calc(var(--safe-top) + 12px);
+    right: calc(var(--safe-right) + 12px);
+  }
+
+  /* Подсказка обзора поднята выше нижнего ряда кнопок */
+  .look-hint {
+    right: calc(var(--safe-right) + 22px);
+    bottom: calc(var(--safe-bottom) + 118px);
+  }
+
+  /* Джойстик чуть компактнее, чтобы не мешать обзору */
+  .joystick {
+    --joy-size: 106px;
+    --joy-knob-size: 44px;
+    --joy-radius: 53px;
+  }
+
+  .joystick-zone {
+    width: 44%;
+  }
+
+  .look-zone {
+    left: 44%;
+    width: 56%;
+  }
+
+  .action-zone {
+    bottom: calc(var(--safe-bottom) + 20px);
+    right: calc(var(--safe-right) + 22px);
+  }
+
+  .action-btn {
+    width: 108px;
+    height: 64px;
+    border-radius: 20px;
+  }
+
+  .action-label {
+    font-size: 10.5px;
+    letter-spacing: 0.15em;
+  }
+
+  /* Оверлеи — компактнее */
+  .title {
+    font-size: clamp(26px, 6vw, 38px);
+  }
+
+  .cta-btn {
+    padding: 14px 44px;
+    font-size: 13.5px;
+  }
+}
+
+/* ================================================================
+   11. НИЗКИЕ ЭКРАНЫ (портрет / любые)
    ================================================================ */
 @media (max-height: 700px) {
   .hud {
@@ -931,10 +984,6 @@ body.is-panic .hud-row:nth-child(2) {
     width: 26px;
     height: 26px;
   }
-  .move-btn {
-    width: 76px;
-    height: 76px;
-  }
   .action-btn {
     width: 112px;
     height: 64px;
@@ -948,53 +997,114 @@ body.is-panic .hud-row:nth-child(2) {
     font-size: 14px;
   }
   .look-hint {
-    bottom: calc(var(--safe-bottom) + 206px);
-  }
-}
-
-@media (orientation: landscape) and (max-height: 520px) {
-  .hud {
-    right: auto;
-    width: 280px;
-  }
-  .hud-row {
-    padding: 4px 9px 4px 5px;
-  }
-  .move-btn {
-    width: 66px;
-    height: 66px;
-  }
-  .move-zone {
-    gap: 10px;
-  }
-  .action-zone {
-    flex-direction: row;
-    gap: 10px;
-  }
-  .action-btn {
-    width: 104px;
-    height: 58px;
-  }
-  .look-hint {
-    display: none;
+    bottom: calc(var(--safe-bottom) + 130px);
   }
 }
 
 /* ================================================================
-   9. ДОСТУПНОСТЬ — ОТКЛЮЧЕНИЕ АНИМАЦИЙ
+   12. LANDSCAPE + НИЗКИЕ ЭКРАНЫ
+   ================================================================ */
+@media (orientation: landscape) and (max-height: 520px) {
+  .hud {
+    max-width: 440px;
+    gap: 10px;
+  }
+
+  .hud-row {
+    padding: 4px 9px 4px 5px;
+    border-radius: 13px;
+    gap: 8px;
+  }
+
+  .hud-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .hud-label {
+    font-size: 8px;
+  }
+
+  .hud-value {
+    font-size: 9px;
+  }
+
+  .ui-toggle-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .ui-toggle-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .joystick {
+    --joy-size: 96px;
+    --joy-knob-size: 40px;
+    --joy-radius: 48px;
+  }
+
+  .joystick-zone {
+    width: 42%;
+  }
+
+  .look-zone {
+    left: 42%;
+    width: 58%;
+  }
+
+  .look-hint {
+    display: none;
+  }
+
+  .action-zone {
+    bottom: calc(var(--safe-bottom) + 14px);
+    right: calc(var(--safe-right) + 16px);
+  }
+
+  .action-btn {
+    width: 96px;
+    height: 56px;
+    border-radius: 18px;
+  }
+
+  .action-label {
+    font-size: 9.5px;
+    letter-spacing: 0.13em;
+  }
+
+  .title {
+    font-size: clamp(22px, 5vw, 30px);
+  }
+  .subtitle {
+    font-size: 10px;
+  }
+  .hint {
+    font-size: 11.5px;
+  }
+  .cta-btn {
+    padding: 12px 38px;
+    font-size: 12.5px;
+  }
+}
+
+/* ================================================================
+   13. ДОСТУПНОСТЬ — ОТКЛЮЧЕНИЕ АНИМАЦИЙ
    ================================================================ */
 @media (prefers-reduced-motion: reduce) {
   .cta-btn {
     animation: none;
   }
-  body.is-panic #game {
-    animation: none;
-  }
-  body.is-panic .vignette::after {
-    animation: none;
-  }
   .overlay:not(.hidden) .overlay-content {
     animation: none;
+  }
+  .joystick {
+    transition: opacity 0.25s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+  }
+  .joystick-knob {
+    transition: none;
   }
   *,
   *::before,

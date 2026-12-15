@@ -14,6 +14,14 @@
 <canvas id="game"></canvas>
 <div class="vignette"></div>
 
+<!-- Кнопка скрытия интерфейса («Без интерфейса») -->
+<button id="btn-ui-toggle" class="ui-toggle-btn" aria-label="Скрыть интерфейс">
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/>
+    <circle cx="12" cy="12" r="3"/>
+  </svg>
+</button>
+
 <!-- ============ ВЕРХНИЙ HUD ============ -->
 <div id="hud" class="hud">
 
@@ -63,20 +71,11 @@
 <!-- ============ СЕНСОРНОЕ УПРАВЛЕНИЕ ============ -->
 <div id="controls" class="controls">
 
-  <!-- Левая половина — движение -->
-  <div class="move-zone">
-    <button id="btn-forward" class="move-btn" aria-label="Вперёд">
-      <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 19V5"/>
-        <path d="M5 12l7-7 7 7"/>
-      </svg>
-    </button>
-    <button id="btn-back" class="move-btn" aria-label="Назад">
-      <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 5v14"/>
-        <path d="M19 12l-7 7-7-7"/>
-      </svg>
-    </button>
+  <!-- Левая половина — зона виртуального джойстика -->
+  <div id="joystick-zone" class="joystick-zone" aria-label="Зона движения">
+    <div id="joystick" class="joystick">
+      <div id="joystick-knob" class="joystick-knob"></div>
+    </div>
   </div>
 
   <!-- Правая половина — зона обзора -->
