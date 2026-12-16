@@ -1,164 +1,248 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#000810">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ</title>
-<link rel="stylesheet" href="style.css">
-<script>
-(function() {
-  try {
-    var ic = document.createElement('canvas');
-    ic.width = ic.height = 512;
-    var ctx = ic.getContext('2d');
-    ctx.fillStyle = '#030810';
-    ctx.fillRect(0, 0, 512, 512);
-
-    var grad = ctx.createRadialGradient(256, 300, 40, 256, 300, 320);
-    grad.addColorStop(0, '#0a2540');
-    grad.addColorStop(1, '#030810');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 512);
-
-    ctx.strokeStyle = '#4af';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(256, 256, 200, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(68,170,255,0.4)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(256, 256, 170, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = '#4af';
-    ctx.beginPath();
-    ctx.moveTo(256, 70);
-    ctx.lineTo(320, 200);
-    ctx.lineTo(320, 460);
-    ctx.lineTo(192, 460);
-    ctx.lineTo(192, 200);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#66ccff';
-    ctx.beginPath();
-    ctx.moveTo(256, 50);
-    ctx.lineTo(280, 130);
-    ctx.lineTo(232, 130);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#030810';
-    for (var y = 220; y < 440; y += 26) {
-      for (var x = 208; x < 310; x += 22) {
-        ctx.fillRect(x, y, 14, 14);
-      }
-    }
-
-    ctx.fillStyle = '#ff4433';
-    ctx.beginPath();
-    ctx.arc(256, 130, 8, 0, Math.PI * 2);
-    ctx.fill();
-
-    var iconUrl = ic.toDataURL('image/png');
-
-    var fl = document.createElement('link');
-    fl.rel = 'icon';
-    fl.type = 'image/png';
-    fl.href = iconUrl;
-    document.head.appendChild(fl);
-
-    var al = document.createElement('link');
-    al.rel = 'apple-touch-icon';
-    al.href = iconUrl;
-    document.head.appendChild(al);
-
-    var manifest = {
-      name: 'ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ',
-      short_name: 'Цитадель',
-      description: 'Резиденция Администратора Земли в Сити 17',
-      display: 'fullscreen',
-      orientation: 'any',
-      start_url: '.',
-      scope: '.',
-      background_color: '#000810',
-      theme_color: '#000810',
-      icons: [
-        { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
-        { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
-      ]
-    };
-
-    var blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-    var url = URL.createObjectURL(blob);
-
-    var ml = document.createElement('link');
-    ml.rel = 'manifest';
-    ml.href = url;
-    document.head.appendChild(ml);
-  } catch (e) {
-    console.warn('PWA setup failed:', e);
-  }
-})();
-</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#ff2233">
+  <title>ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<div id="game-container">
   <canvas id="game-canvas"></canvas>
 
-  <div id="ui-overlay">
-    <div id="hud-top">
-      <div class="hud-item">C17-CITADEL</div>
-      <div class="hud-item">ПОСТ СМОТРИТЕЛЯ</div>
+  <!-- Верхний HUD: статус -->
+  <div id="hud-status" class="hud-panel">
+    <div class="hud-status-dot"></div>
+    <div class="hud-status-text">
+      <div class="hud-status-label">СТАТУС СИСТЕМЫ</div>
+      <div class="hud-status-value">НОРМА</div>
     </div>
-    <div id="hud-status">СТАТУС: НОМИНАЛЬНЫЙ</div>
-    <div id="crosshair">+</div>
   </div>
 
-  <div id="joystick-zone"></div>
-  <div id="joystick-knob"></div>
+  <!-- Кнопка-глаз -->
+  <button id="btn-ui-toggle" aria-label="Скрыть интерфейс">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+  </button>
 
+  <!-- Сенсорное управление: джойстик слева -->
+  <div id="joystick-zone">
+    <div id="joystick-knob"></div>
+  </div>
+
+  <!-- Сенсорное управление: зона обзора справа -->
   <div id="look-zone"></div>
 
-  <button id="btn-ui-toggle" class="hud-btn">◉</button>
-  <button id="btn-holo-table" class="hud-btn">СТОЛ</button>
-  <button id="btn-visor" class="hud-btn">ВИЗОР</button>
+  <!-- Кнопки действий (появляются контекстно) -->
+  <div class="action-buttons">
+    <button id="btn-holo-table" class="action-btn">ТАКТИЧЕСКИЙ СТОЛ</button>
+    <button id="btn-visor" class="action-btn">ПАНОРАМНЫЙ ВИЗОР</button>
+    <button id="btn-elevator" class="action-btn">ЛИФТ ЦИТАДЕЛИ</button>
+  </div>
 
+  <!-- Меню директив -->
   <div id="holo-menu">
-    <div class="holo-header">ДИРЕКТИВЫ АДМИНИСТРАТОРА ЗЕМЛИ</div>
-    <button class="directive-btn" data-directive="standart">ШТАТНЫЙ РЕЖИМ</button>
-    <button class="directive-btn" data-directive="blockade">БЛОКАДА СЕКТОРА</button>
-    <button class="directive-btn" data-directive="alarm">ТРЕВОГА ПЕРИМЕТРА</button>
-    <button class="directive-btn" data-directive="pulse">ИМПУЛЬС РЕАКТОРА ЦИТАДЕЛИ</button>
-    <button id="btn-holo-close" class="holo-close">ЗАКРЫТЬ</button>
+    <h2 class="menu-title">ДИРЕКТИВЫ АДМИНИСТРАТОРА ЗЕМЛИ</h2>
+    <div class="menu-buttons">
+      <button class="menu-btn" data-directive="standart">СТАНДАРТНЫЙ ПРОТОКОЛ</button>
+      <button class="menu-btn" data-directive="blockade">БЛОКАДА СИТИ 17</button>
+      <button class="menu-btn" data-directive="alarm">БОЕВАЯ ТРЕВОГА</button>
+      <button class="menu-btn" data-directive="pulse">ИМПУЛЬС ЦИТАДЕЛИ</button>
+    </div>
+    <button id="btn-holo-close" class="menu-close">ЗАКРЫТЬ</button>
   </div>
 
+  <!-- Меню лифта -->
+  <div id="elevator-menu">
+    <h2 class="menu-title">ЛИФТ ЦИТАДЕЛИ // ВЫБОР ЯРУСА</h2>
+    <div class="menu-buttons">
+      <button class="menu-btn" data-tier="top">ВЕРШИНА: РЕЗИДЕНЦИЯ (780 м)</button>
+      <button class="menu-btn" data-tier="mid">СРЕДНИЙ ЯРУС: МОСТИК (240 м)</button>
+      <button class="menu-btn" data-tier="low">ОСНОВАНИЕ: ДОЗОРНЫЙ ПОСТ (35 м)</button>
+    </div>
+    <button id="btn-elevator-close" class="menu-close">ЗАКРЫТЬ</button>
+  </div>
+
+  <!-- Оверлей Панорамного Визора -->
   <div id="visor-overlay">
-    <div id="visor-grid"></div>
-    <div id="visor-frame"></div>
+    <div class="visor-grid"></div>
+    <div class="visor-crosshair"></div>
     <div id="visor-targets"></div>
-    <div id="visor-reticle">+</div>
-    <div id="visor-info">ПАНОРАМНЫЙ ВИЗОР · C17</div>
-    <div id="visor-zoom-display">x1</div>
-    <button id="btn-zoom">ЗУМ x1</button>
-    <button id="btn-visor-exit">ВЫХОД</button>
+    <div class="visor-telemetry">
+      <div class="telemetry-item">
+        <span class="telemetry-label">ВЫСОТА</span>
+        <span class="telemetry-value"><span id="visor-alt">0</span> м</span>
+      </div>
+      <div class="telemetry-item">
+        <span class="telemetry-label">КРАТНОСТЬ</span>
+        <span class="telemetry-value" id="visor-zoom-display">x1</span>
+      </div>
+    </div>
+    <button id="btn-zoom">КРАТНОСТЬ</button>
+    <button id="btn-visor-exit">ВЫЙТИ ИЗ ВИЗОРА</button>
   </div>
-</div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-<script src="game.js"></script>
+  <!-- Three.js r128 -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+
+  <!-- Генерация иконки Цитадели (PNG 512×512) и manifest.json в памяти -->
+  <script>
+    (function generateCitadelIconAndManifest() {
+      var canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      var ctx = canvas.getContext('2d');
+
+      // Фон: тёмное небо с красным свечением
+      var bg = ctx.createRadialGradient(256, 60, 20, 256, 60, 500);
+      bg.addColorStop(0, '#5a0a12');
+      bg.addColorStop(0.35, '#22040a');
+      bg.addColorStop(1, '#030305');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Силуэт города у основания
+      ctx.fillStyle = '#08080e';
+      ctx.beginPath();
+      ctx.moveTo(0, 512);
+      for (var x = 0; x <= 512; x += 12) {
+        var h = 410 + Math.sin(x * 0.05) * 14 + Math.cos(x * 0.13) * 9;
+        ctx.lineTo(x, h);
+      }
+      ctx.lineTo(512, 512);
+      ctx.closePath();
+      ctx.fill();
+
+      // Основной корпус Цитадели (трапеция)
+      ctx.fillStyle = '#0a0a14';
+      ctx.beginPath();
+      ctx.moveTo(168, 512);
+      ctx.lineTo(222, 168);
+      ctx.lineTo(256, 66);
+      ctx.lineTo(290, 168);
+      ctx.lineTo(344, 512);
+      ctx.closePath();
+      ctx.fill();
+
+      // Внутренний контур
+      ctx.fillStyle = '#141420';
+      ctx.beginPath();
+      ctx.moveTo(228, 512);
+      ctx.lineTo(246, 172);
+      ctx.lineTo(256, 118);
+      ctx.lineTo(266, 172);
+      ctx.lineTo(284, 512);
+      ctx.closePath();
+      ctx.fill();
+
+      // Красные светящиеся полосы-окна
+      ctx.fillStyle = '#ff2233';
+      ctx.shadowColor = '#ff3040';
+      ctx.shadowBlur = 14;
+      for (var i = 0; i < 14; i++) {
+        var y = 196 + i * 22;
+        var ratio = (y - 196) / (512 - 196);
+        var w = 12 + ratio * 28;
+        ctx.fillRect(256 - w, y, w * 2, 3);
+      }
+      ctx.shadowBlur = 0;
+
+      // Вертикальная ось
+      ctx.strokeStyle = 'rgba(255, 60, 80, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(256, 66);
+      ctx.lineTo(256, 512);
+      ctx.stroke();
+
+      // Шпиль с красным свечением
+      ctx.fillStyle = '#ff3040';
+      ctx.shadowColor = '#ff5060';
+      ctx.shadowBlur = 30;
+      ctx.beginPath();
+      ctx.moveTo(256, 34);
+      ctx.lineTo(266, 78);
+      ctx.lineTo(246, 78);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Яркое ядро шпиля
+      ctx.fillStyle = '#ffe6e6';
+      ctx.beginPath();
+      ctx.arc(256, 50, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Надпись CITY 17
+      ctx.fillStyle = 'rgba(255, 70, 90, 0.9)';
+      ctx.font = 'bold 32px "Courier New", monospace';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = '#ff3040';
+      ctx.shadowBlur = 8;
+      ctx.fillText('CITY 17', 256, 484);
+      ctx.shadowBlur = 0;
+
+      // Тонкая рамка
+      ctx.strokeStyle = 'rgba(255, 60, 80, 0.35)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(8, 8, 496, 496);
+
+      // PNG data URL
+      var iconUrl = canvas.toDataURL('image/png');
+
+      // manifest.json в памяти (Blob)
+      var manifest = {
+        name: 'ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ',
+        short_name: 'ЦИТАДЕЛЬ',
+        description: 'Резиденция Администратора Земли в Сити 17',
+        start_url: './index.html',
+        scope: './',
+        display: 'fullscreen',
+        orientation: 'any',
+        background_color: '#000000',
+        theme_color: '#ff2233',
+        lang: 'ru',
+        icons: [
+          { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+        ]
+      };
+
+      var manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+      var manifestUrl = URL.createObjectURL(manifestBlob);
+
+      var manifestLink = document.createElement('link');
+      manifestLink.rel = 'manifest';
+      manifestLink.href = manifestUrl;
+      document.head.appendChild(manifestLink);
+
+      // Favicon + Apple touch icon
+      var fav = document.createElement('link');
+      fav.rel = 'icon';
+      fav.type = 'image/png';
+      fav.href = iconUrl;
+      document.head.appendChild(fav);
+
+      var apple = document.createElement('link');
+      apple.rel = 'apple-touch-icon';
+      apple.href = iconUrl;
+      document.head.appendChild(apple);
+    })();
+  </script>
+
+  <!-- Логика игры -->
+  <script src="game.js"></script>
 </body>
 </html>
