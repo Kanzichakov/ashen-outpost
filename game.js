@@ -1,1555 +1,2335 @@
-/* ============================================================
-   ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ
-   game.js — Three.js r128 + UnrealBloomPass
-   ============================================================ */
-
 (function () {
   'use strict';
 
-  // ============================================================
-  // КОНФИГУРАЦИЯ
-  // ============================================================
-  const CONFIG = {
-    citadelDistance: 220,
-    citadelHeight: 850,
-    cloudBaseHeight: 385,
-    levels: [
-      { y: 14,  label: 'ЯРУС: УЛИЦЫ'  },
-      { y: 180, label: 'ЯРУС: МОСТ'   },
-      { y: 620, label: 'ЯРУС: ШПИЛЬ'  }
-    ],
-    elevatorDuration: 4.5,
-    eyeHeight: 1.7,
-    platformHalfW: 10.4,
-    platformHalfD: 17.4,
-    playerSpeed: 8.5,
-    lookSensitivity: 0.0032
-  };
+  // =====================================================================
+  // КОНСТАНТЫ ЗАЛА
+  // =====================================================================
+  const ROOM_W = 26;
+  const ROOM_H = 10;
+  const ROOM_D = 32;
+  const HALF_W = ROOM_W / 2;   // 13
+  const HALF_D = ROOM_D / 2;   // 16
 
-  const ANNOUNCEMENTS = [
-    'Внимание. Все секторы города находятся под контролем. Наблюдение продолжается.',
-    'Внимание. Гражданин, соблюдайте спокойствие. Ваш сектор под наблюдением.',
-    'Внимание. Цитадель активна. Все системы функционируют в штатном режиме.',
-    'Внимание. Служба наблюдения ведёт запись. Сохраняйте спокойствие.',
-    'Внимание. Несанкционированное перемещение зафиксировано. Ожидайте.'
-  ];
+  const PLAYER_EYE = 1.7;
+  const PLAYER_SPEED = 4.2;
+  const ROOM_MARGIN = 0.55;
 
-  // ============================================================
-  // УТИЛИТЫ
-  // ============================================================
-  const clamp = (v, mn, mx) => Math.max(mn, Math.min(mx, v));
-  const easeInOut = t => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
-  const rand = (a, b) => a + Math.random() * (b - a);
+  // Тактический стол и визор разнесены от колодца реактора
+  const TABLE_POS = new THREE.Vector3(0, 0, -6.5);
+  const VISOR_POS = new THREE.Vector3(0, 0, -14);
+  const WELL_POS = new THREE.Vector3(0, 0, 2.5);   // колодец реактора в полу
+  const WELL_HALF = 4;
 
-  // ============================================================
-  // СОСТОЯНИЕ
-  // ============================================================
-  let scene, camera, renderer, composer, clock;
-  let platform;
-  let currentLevel = 1;
-  let elevatorStartY = 0;
-  let elevatorStartTime = 0;
-  let elevatorActive = false;
+  const INTERACT_DIST = 4.5;
 
-  let citadelGroup = null;
-  let reactorCore = null;
-  let reactorHalo = null;
-  let coreLight = null;
-  let armoredPlates = [];
-  let cloudLayers = [];
-  let trains = [];
-  let transports = [];
-  let leviathans = [];
-  let stars = null;
-  let moonLight = null;
-
-  let spotlight = null;
-  let spotlightBeam = null;
-  let beamHolder = null;
-  let spotlightOn = true;
-
-  let player = { x: 0, z: 0, yaw: 0, pitch: 0 };
-  let cameraTargetYaw = 0;
-  let cameraTargetPitch = 0;
-
-  let joystickVector = { x: 0, y: 0 };
-  let joystickPointerId = null;
-  let joystickBase = { x: 0, y: 0 };
-
-  let lookPointerId = null;
-  let lookLast = { x: 0, y: 0 };
-
-  let audioCtx = null;
-  let reactorGain = null;
-  let elevatorHumGain = null;
-  let windGain = null;
-  let nextAnnouncement = 8;
-
-  let lightningTimer = 0;
-  let nextLightning = 6 + Math.random() * 8;
-  let lightningActive = false;
-  let lightningTimeout = null;
-
-  let started = false;
-
-  // ============================================================
-  // ПРОЦЕДУРНЫЕ ТЕКСТУРЫ
-  // ============================================================
-  function makeMetalTexture(shade) {
-    const size = 512;
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    const base = (shade || 0) + 15;
-
-    ctx.fillStyle = `rgb(${base}, ${base + 10}, ${base + 22})`;
-    ctx.fillRect(0, 0, size, size);
-
-    const grid = 64;
-    for (let y = 0; y < size; y += grid) {
-      for (let x = 0; x < size; x += grid) {
-        const v = Math.random() * 14;
-        ctx.fillStyle = `rgb(${base + v | 0}, ${base + 10 + v | 0}, ${base + 22 + v | 0})`;
-        ctx.fillRect(x, y, grid - 2, grid - 2);
-
-        ctx.fillStyle = `rgb(${base + 8}, ${base + 18}, ${base + 32})`;
-        const corners = [[6, 6], [grid - 8, 6], [6, grid - 8], [grid - 8, grid - 8]];
-        for (const [cx, cy] of corners) {
-          ctx.beginPath();
-          ctx.arc(x + cx, y + cy, 1.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.strokeStyle = `rgb(${Math.max(0, base - 6)}, ${Math.max(0, base + 2)}, ${Math.max(0, base + 12)})`;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x + 0.5, y + 0.5, grid - 3, grid - 3);
-      }
-    }
-
-    for (let i = 0; i < 40; i++) {
-      ctx.strokeStyle = `rgba(0,0,0,${Math.random() * 0.15})`;
-      ctx.lineWidth = Math.random() * 2;
-      ctx.beginPath();
-      const sx = Math.random() * size;
-      const sy = Math.random() * size;
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + (Math.random() - 0.5) * 34, sy + (Math.random() - 0.5) * 34);
-      ctx.stroke();
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
-    return tex;
-  }
-
-  function makeBumpTexture() {
-    const size = 512;
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#404040';
-    ctx.fillRect(0, 0, size, size);
-
-    const grid = 64;
-    for (let y = 0; y < size; y += grid) {
-      for (let x = 0; x < size; x += grid) {
-        ctx.fillStyle = '#909090';
-        ctx.fillRect(x + 2, y + 2, grid - 6, grid - 6);
-        ctx.fillStyle = '#ffffff';
-        const corners = [[6, 6], [grid - 8, 6], [6, grid - 8], [grid - 8, grid - 8]];
-        for (const [cx, cy] of corners) {
-          ctx.beginPath();
-          ctx.arc(x + cx, y + cy, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.strokeStyle = '#1a1a1a';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 0.5, y + 0.5, grid - 3, grid - 3);
-      }
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    return tex;
-  }
-
-  function makeWindowTexture() {
-    const size = 512;
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, size, size);
-
-    const cols = 14;
-    const rows = 28;
-    const cw = size / cols;
-    const rh = size / rows;
-
-    for (let i = 0; i < cols; i++) {
-      for (let j = 0; j < rows; j++) {
-        if (Math.random() < 0.30) {
-          const b = 80 + Math.random() * 170;
-          const t = Math.random();
-          let r, g, bl;
-          if (t < 0.55) {
-            r = b * 0.55; g = b * 0.75; bl = b;
-          } else if (t < 0.85) {
-            r = b; g = b * 0.92; bl = b * 0.62;
-          } else {
-            r = b; g = b * 0.70; bl = b * 0.42;
-          }
-          ctx.fillStyle = `rgb(${r | 0}, ${g | 0}, ${bl | 0})`;
-          ctx.fillRect(i * cw + 2, j * rh + 3, cw - 4, rh - 6);
-        }
-      }
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.anisotropy = 4;
-    return tex;
-  }
-
-  function makeCloudTexture() {
-    const size = 256;
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, size, size);
-
-    for (let i = 0; i < 42; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const r = 25 + Math.random() * 70;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, 'rgba(185, 205, 240, 0.32)');
-      g.addColorStop(0.5, 'rgba(140, 165, 210, 0.13)');
-      g.addColorStop(1, 'rgba(100, 130, 180, 0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    return tex;
-  }
-
-  // ============================================================
-  // ИНИЦИАЛИЗАЦИЯ THREE.JS
-  // ============================================================
-  const canvas = document.getElementById('game');
-  renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    powerPreference: 'high-performance',
-    alpha: false,
-    stencil: false
+  // =====================================================================
+  // RENDERER / SCENE / CAMERA
+  // =====================================================================
+  const canvas = document.getElementById('game-canvas');
+  const renderer = new THREE.WebGLRenderer({
+    canvas: canvas,
+    antialias: true,
+    powerPreference: 'high-performance'
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setClearColor(0x05070a);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x02050a, 1);
+  renderer.shadowMap.enabled = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
-  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMappingExposure = 1.0;
 
-  scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0x080e18, 600, 2200);
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x050a18, 200, 4200);
 
-  camera = new THREE.PerspectiveCamera(
-    68,
-    window.innerWidth / window.innerHeight,
-    0.1,
-    4500
-  );
+  const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 8000);
   camera.rotation.order = 'YXZ';
 
-  clock = new THREE.Clock();
+  // =====================================================================
+  // POSTPROCESSING (BLOOM, ТОНКАЯ НАСТРОЙКА)
+  // =====================================================================
+  const composer = new THREE.EffectComposer(renderer);
+  const renderPass = new THREE.RenderPass(scene, camera);
+  composer.addPass(renderPass);
 
-  // ============================================================
-  // ОСВЕЩЕНИЕ
-  // ============================================================
-  scene.add(new THREE.AmbientLight(0x1a2a45, 0.55));
-  scene.add(new THREE.HemisphereLight(0x2a3d5c, 0x0a1020, 0.42));
+  const bloomW = Math.min(window.innerWidth, 1024);
+  const bloomH = Math.min(window.innerHeight, 1024);
+  const bloomPass = new THREE.UnrealBloomPass(
+    new THREE.Vector2(bloomW, bloomH),
+    0.75,
+    0.55,
+    0.85
+  );
+  composer.addPass(bloomPass);
 
-  moonLight = new THREE.DirectionalLight(0x9cb8e0, 0.55);
-  moonLight.position.set(-200, 500, 150);
-  scene.add(moonLight);
+  // =====================================================================
+  // НЕБО
+  // =====================================================================
+  (function buildSky() {
+    const skyGeo = new THREE.SphereGeometry(2600, 32, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x010308) },
+        midColor: { value: new THREE.Color(0x08182e) },
+        botColor: { value: new THREE.Color(0x1a2c44) }
+      },
+      vertexShader: [
+        'varying vec3 vPos;',
+        'void main() {',
+        '  vPos = position;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 topColor;',
+        'uniform vec3 midColor;',
+        'uniform vec3 botColor;',
+        'varying vec3 vPos;',
+        'void main() {',
+        '  float h = normalize(vPos).y;',
+        '  float t = clamp(h * 0.5 + 0.5, 0.0, 1.0);',
+        '  vec3 col;',
+        '  if (t > 0.5) { col = mix(midColor, topColor, (t - 0.5) * 2.0); }',
+        '  else { col = mix(botColor, midColor, t * 2.0); }',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}'
+      ].join('\n')
+    });
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(sky);
+  })();
 
-  // ============================================================
-  // ЗВЁЗДНЫЙ КУПОЛ
-  // ============================================================
-  function buildStars() {
-    const geo = new THREE.BufferGeometry();
-    const count = 1800;
+  // =====================================================================
+  // ЗВЁЗДЫ
+  // =====================================================================
+  (function buildStars() {
+    const count = 1200;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      const r = 2900;
-      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      positions[i * 3 + 1] = r * Math.cos(phi) * 0.65 + 500;
-      positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      const phi = Math.acos(Math.random());
+      const r = 2450;
+      positions[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
+      positions[i * 3 + 1] = Math.cos(phi) * r;
+      positions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
     }
+    const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
     const mat = new THREE.PointsMaterial({
+      size: 20,
       color: 0xb8d4ff,
-      size: 1.8,
-      sizeAttenuation: false,
       transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
+      opacity: 0.75,
       blending: THREE.AdditiveBlending,
-      fog: false
+      depthWrite: false,
+      sizeAttenuation: true
     });
+    scene.add(new THREE.Points(geo, mat));
+  })();
 
-    stars = new THREE.Points(geo, mat);
-    scene.add(stars);
-  }
-  buildStars();
+  // =====================================================================
+  // ПРОЦЕДУРНЫЕ PBR-ТЕКСТУРЫ БРОНЕПАНЕЛЕЙ
+  // =====================================================================
+  function createArmorPanelTextures(seed) {
+    const size = 512;
+    const cMap = document.createElement('canvas');
+    cMap.width = cMap.height = size;
+    const ctx = cMap.getContext('2d');
 
-  // ============================================================
-  // ЦИТАДЕЛЬ
-  // ============================================================
-  function buildCitadel() {
-    citadelGroup = new THREE.Group();
-    citadelGroup.position.set(0, 0, -CONFIG.citadelDistance);
-    scene.add(citadelGroup);
+    const cBump = document.createElement('canvas');
+    cBump.width = cBump.height = size;
+    const ctxB = cBump.getContext('2d');
 
-    const metalTex = makeMetalTexture();
-    metalTex.repeat.set(4, 10);
-    const bumpTex = makeBumpTexture();
-    bumpTex.repeat.set(4, 10);
+    const cRough = document.createElement('canvas');
+    cRough.width = cRough.height = size;
+    const ctxR = cRough.getContext('2d');
 
-    const citadelMat = new THREE.MeshStandardMaterial({
-      map: metalTex,
-      bumpMap: bumpTex,
-      bumpScale: 2.8,
-      color: 0x1a2a3a,
-      metalness: 0.85,
-      roughness: 0.55,
-      emissive: 0x101c2c,
-      emissiveIntensity: 0.4
-    });
+    let rs = seed || 1;
+    function rand() {
+      rs = (rs * 9301 + 49297) % 233280;
+      return rs / 233280;
+    }
 
-    const R_SCALE = 0.707;
-    const sections = [
-      { y: 0,   h: 180, topW: 60, botW: 88 },
-      { y: 180, h: 140, topW: 48, botW: 60 },
-      { y: 320, h: 140, topW: 36, botW: 48 },
-      { y: 460, h: 140, topW: 26, botW: 36 },
-      { y: 600, h: 130, topW: 18, botW: 26 },
-      { y: 730, h: 120, topW: 10, botW: 18 }
-    ];
+    ctx.fillStyle = '#162840';
+    ctx.fillRect(0, 0, size, size);
 
-    sections.forEach((s, idx) => {
-      const geo = new THREE.CylinderGeometry(
-        s.topW * R_SCALE,
-        s.botW * R_SCALE,
-        s.h,
-        4, 4, false
-      );
-      geo.rotateY(Math.PI / 4);
-      const mesh = new THREE.Mesh(geo, citadelMat);
-      mesh.position.y = s.y + s.h / 2;
-      citadelGroup.add(mesh);
+    const panels = 4;
+    const ps = size / panels;
 
-      // Светящийся стык
-      if (idx < sections.length - 1) {
-        const jGeo = new THREE.BoxGeometry(s.topW + 1, 1.5, s.topW + 1);
-        const jMat = new THREE.MeshBasicMaterial({
-          color: 0x3a8ed8,
-          transparent: true,
-          opacity: 0.45
-        });
-        const joint = new THREE.Mesh(jGeo, jMat);
-        joint.position.y = s.y + s.h;
-        citadelGroup.add(joint);
+    for (let py = 0; py < panels; py++) {
+      for (let px = 0; px < panels; px++) {
+        const x = px * ps;
+        const y = py * ps;
+
+        const v = 16 + Math.floor(rand() * 20);
+        ctx.fillStyle = 'rgb(' + v + ',' + (v + 20) + ',' + (v + 46) + ')';
+        ctx.fillRect(x + 2, y + 2, ps - 4, ps - 4);
+
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 2, y + 2, ps - 4, ps - 4);
+
+        ctx.strokeStyle = 'rgba(100, 160, 240, 0.18)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 5, y + 5, ps - 10, ps - 10);
+
+        const rivetCoords = [8, ps - 8];
+        for (let ri = 0; ri < 2; ri++) {
+          for (let rj = 0; rj < 2; rj++) {
+            const rx = rivetCoords[ri];
+            const ry = rivetCoords[rj];
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+            ctx.beginPath();
+            ctx.arc(x + rx, y + ry, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(100, 150, 220, 0.35)';
+            ctx.beginPath();
+            ctx.arc(x + rx - 1, y + ry - 1, 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        ctxB.fillStyle = '#a0a0a0';
+        ctxB.fillRect(x, y, ps, ps);
+        ctxB.strokeStyle = '#404040';
+        ctxB.lineWidth = 5;
+        ctxB.strokeRect(x + 3, y + 3, ps - 6, ps - 6);
+        ctxB.fillStyle = '#e0e0e0';
+        for (let ri = 0; ri < 2; ri++) {
+          for (let rj = 0; rj < 2; rj++) {
+            const rx = rivetCoords[ri];
+            const ry = rivetCoords[rj];
+            ctxB.beginPath();
+            ctxB.arc(x + rx, y + ry, 5, 0, Math.PI * 2);
+            ctxB.fill();
+          }
+        }
+
+        const rough = 90 + Math.floor(rand() * 80);
+        ctxR.fillStyle = 'rgb(' + rough + ',' + rough + ',' + rough + ')';
+        ctxR.fillRect(x + 3, y + 3, ps - 6, ps - 6);
       }
+    }
+
+    for (let i = 0; i < 60; i++) {
+      const sx = rand() * size;
+      const sy = rand() * size;
+      const len = 8 + rand() * 50;
+      const ang = rand() * Math.PI * 2;
+      ctx.strokeStyle = 'rgba(60, 100, 160, 0.15)';
+      ctx.lineWidth = 0.5 + rand() * 1.0;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 2000; i++) {
+      const px = Math.random() * size;
+      const py = Math.random() * size;
+      const v = Math.floor(Math.random() * 30);
+      ctx.fillStyle = 'rgba(' + v + ',' + (v + 15) + ',' + (v + 40) + ',0.1)';
+      ctx.fillRect(px, py, 1, 1);
+    }
+
+    const map = new THREE.CanvasTexture(cMap);
+    const bumpMap = new THREE.CanvasTexture(cBump);
+    const roughnessMap = new THREE.CanvasTexture(cRough);
+
+    [map, bumpMap, roughnessMap].forEach(function (t) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
     });
 
-    // Бронеплиты
-    const plateMat = new THREE.MeshStandardMaterial({
-      map: metalTex.clone(),
-      bumpMap: bumpTex,
-      bumpScale: 3,
-      color: 0x14202e,
+    return { map: map, bumpMap: bumpMap, roughnessMap: roughnessMap };
+  }
+
+  const panelTex = createArmorPanelTextures(1);
+
+  // =====================================================================
+  // ОСВЕЩЕНИЕ
+  // =====================================================================
+  const hemi = new THREE.HemisphereLight(0x3a5aa8, 0x0a1020, 0.5);
+  scene.add(hemi);
+
+  const amb = new THREE.AmbientLight(0x101828, 0.4);
+  scene.add(amb);
+
+  function addRoomLight(x, y, z, color, intensity, dist) {
+    const l = new THREE.PointLight(color, intensity, dist);
+    l.position.set(x, y, z);
+    scene.add(l);
+    return l;
+  }
+
+  const roomLight1 = addRoomLight(-8, 7.5, -10, 0x4066b0, 1.0, 34);
+  const roomLight2 = addRoomLight(8, 7.5, -10, 0x4066b0, 1.0, 34);
+  const roomLight3 = addRoomLight(-8, 7.5, 10, 0x4066b0, 1.0, 34);
+  const roomLight4 = addRoomLight(8, 7.5, 10, 0x4066b0, 1.0, 34);
+  const roomLightCenter = addRoomLight(0, 8.5, 0, 0x5090d0, 0.85, 40);
+
+  // Свет от колодца реактора
+  const wellLight = new THREE.PointLight(0x3080ff, 1.8, 16);
+  wellLight.position.set(WELL_POS.x, 0.15, WELL_POS.z);
+  scene.add(wellLight);
+
+  // =====================================================================
+  // МАТЕРИАЛЫ
+  // =====================================================================
+  const matMetalDark = new THREE.MeshStandardMaterial({
+    color: 0x0a1525,
+    metalness: 0.85,
+    roughness: 0.55
+  });
+
+  const matMetalBlue = new THREE.MeshStandardMaterial({
+    map: panelTex.map,
+    bumpMap: panelTex.bumpMap,
+    bumpScale: 0.05,
+    roughnessMap: panelTex.roughnessMap,
+    color: 0xffffff,
+    metalness: 0.82,
+    roughness: 0.62,
+    emissive: 0x020814,
+    emissiveIntensity: 0.4
+  });
+
+  const matFloorArmor = new THREE.MeshStandardMaterial({
+    map: panelTex.map,
+    bumpMap: panelTex.bumpMap,
+    bumpScale: 0.06,
+    roughnessMap: panelTex.roughnessMap,
+    color: 0xffffff,
+    metalness: 0.78,
+    roughness: 0.68,
+    emissive: 0x020814,
+    emissiveIntensity: 0.3
+  });
+
+  const matGlassWall = new THREE.MeshBasicMaterial({
+    color: 0x102840,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+
+  const matFloorGlass = new THREE.MeshBasicMaterial({
+    color: 0x143a5c,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+
+  const matCable = new THREE.MeshStandardMaterial({
+    color: 0x080808,
+    metalness: 0.5,
+    roughness: 0.75
+  });
+
+  // =====================================================================
+  // ПОСТРОЕНИЕ ЗАЛА
+  // =====================================================================
+  const room = new THREE.Group();
+  scene.add(room);
+
+  // --- ПОЛ: 4 бронепанельных прямоугольника вокруг колодца ---
+  function addFloorPiece(x1, z1, x2, z2) {
+    const w = x2 - x1;
+    const d = z2 - z1;
+    const cx = (x1 + x2) / 2;
+    const cz = (z1 + z2) / 2;
+    const geo = new THREE.PlaneGeometry(w, d);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * (w / 6), uv.getY(i) * (d / 6));
+    }
+    uv.needsUpdate = true;
+    const mesh = new THREE.Mesh(geo, matFloorArmor);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(cx, 0, cz);
+    room.add(mesh);
+  }
+
+  const WELL_X_MIN = WELL_POS.x - WELL_HALF;
+  const WELL_X_MAX = WELL_POS.x + WELL_HALF;
+  const WELL_Z_MIN = WELL_POS.z - WELL_HALF;
+  const WELL_Z_MAX = WELL_POS.z + WELL_HALF;
+
+  addFloorPiece(-HALF_W, -HALF_D, WELL_X_MIN, HALF_D);
+  addFloorPiece(WELL_X_MAX, -HALF_D, HALF_W, HALF_D);
+  addFloorPiece(WELL_X_MIN, -HALF_D, WELL_X_MAX, WELL_Z_MIN);
+  addFloorPiece(WELL_X_MIN, WELL_Z_MAX, WELL_X_MAX, HALF_D);
+
+  // Стекло над колодцем реактора
+  const wellGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(WELL_HALF * 2, WELL_HALF * 2),
+    matFloorGlass
+  );
+  wellGlass.rotation.x = -Math.PI / 2;
+  wellGlass.position.set(WELL_POS.x, 0.02, WELL_POS.z);
+  room.add(wellGlass);
+
+  // Мягкое синее отражение на стекле
+  const reflectionPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(6, 6),
+    new THREE.MeshBasicMaterial({
+      color: 0x3080ff,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  reflectionPlane.rotation.x = -Math.PI / 2;
+  reflectionPlane.position.set(WELL_POS.x, 0.025, WELL_POS.z);
+  room.add(reflectionPlane);
+
+  // Светящаяся рамка вокруг колодца
+  (function buildWellBorder() {
+    const borderMat = new THREE.MeshBasicMaterial({
+      color: 0x3080ff,
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const w = WELL_HALF * 2;
+    const edges = [
+      { x: WELL_POS.x, z: WELL_Z_MIN - 0.06, sw: w + 0.3, sd: 0.14 },
+      { x: WELL_POS.x, z: WELL_Z_MAX + 0.06, sw: w + 0.3, sd: 0.14 },
+      { x: WELL_X_MIN - 0.06, z: WELL_POS.z, sw: 0.14, sd: w + 0.3 },
+      { x: WELL_X_MAX + 0.06, z: WELL_POS.z, sw: 0.14, sd: w + 0.3 }
+    ];
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      const m = new THREE.Mesh(new THREE.BoxGeometry(e.sw, 0.05, e.sd), borderMat);
+      m.position.set(e.x, 0.04, e.z);
+      room.add(m);
+    }
+  })();
+
+  // --- РЕАКТОРНЫЙ СТЕРЖЕНЬ (вниз на 800 м) ---
+  const reactorBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x40c0ff,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const reactorCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xd8f4ff,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+
+  (function buildReactorBeam() {
+    const beamGeo = new THREE.CylinderGeometry(0.55, 0.55, 820, 14, 1, true);
+    const beam = new THREE.Mesh(beamGeo, reactorBeamMat);
+    beam.position.set(WELL_POS.x, -410, WELL_POS.z);
+    room.add(beam);
+
+    const coreGeo = new THREE.CylinderGeometry(0.16, 0.16, 820, 8, 1, true);
+    const core = new THREE.Mesh(coreGeo, reactorCoreMat);
+    core.position.set(WELL_POS.x, -410, WELL_POS.z);
+    room.add(core);
+
+    const ringGeo = new THREE.TorusGeometry(1.4, 0.1, 8, 32);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x60d0ff,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(WELL_POS.x, -0.1, WELL_POS.z);
+    room.add(ring);
+  })();
+
+  // --- ПОТОЛОК ---
+  (function buildCeiling() {
+    const glassCeiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D), matGlassWall);
+    glassCeiling.rotation.x = Math.PI / 2;
+    glassCeiling.position.y = ROOM_H;
+    room.add(glassCeiling);
+
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.4, 0.4), matMetalBlue);
+    f1.position.set(0, ROOM_H, -HALF_D);
+    room.add(f1);
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.4, 0.4), matMetalBlue);
+    f2.position.set(0, ROOM_H, HALF_D);
+    room.add(f2);
+    const f3 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, ROOM_D), matMetalBlue);
+    f3.position.set(-HALF_W, ROOM_H, 0);
+    room.add(f3);
+    const f4 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, ROOM_D), matMetalBlue);
+    f4.position.set(HALF_W, ROOM_H, 0);
+    room.add(f4);
+
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.35, 0.35), matMetalBlue);
+    b1.position.set(0, ROOM_H, -6);
+    room.add(b1);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.35, 0.35), matMetalBlue);
+    b2.position.set(0, ROOM_H, 6);
+    room.add(b2);
+    const b3 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, ROOM_D), matMetalBlue);
+    b3.position.set(-6, ROOM_H, 0);
+    room.add(b3);
+    const b4 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, ROOM_D), matMetalBlue);
+    b4.position.set(6, ROOM_H, 0);
+    room.add(b4);
+  })();
+
+  // --- ФРОНТАЛЬНАЯ СТЕНА ---
+  (function buildFrontWall() {
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_H), matGlassWall);
+    glass.position.set(0, ROOM_H / 2, -HALF_D);
+    room.add(glass);
+
+    for (let i = 0; i <= 4; i++) {
+      const x = -HALF_W + i * 6.5;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, 0.45), matMetalBlue);
+      rib.position.set(x, ROOM_H / 2, -HALF_D);
+      room.add(rib);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.45, 0.45), matMetalBlue);
+    top.position.set(0, ROOM_H, -HALF_D);
+    room.add(top);
+
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.35, 0.35), matMetalBlue);
+    bot.position.set(0, 0.18, -HALF_D);
+    room.add(bot);
+  })();
+
+  // --- БОКОВЫЕ СТЕНЫ ---
+  function buildSideWall(side) {
+    const x = side * HALF_W;
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_D, ROOM_H), matGlassWall);
+    glass.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    glass.position.set(x, ROOM_H / 2, 0);
+    room.add(glass);
+
+    for (let i = 0; i <= 4; i++) {
+      const z = -HALF_D + i * 8;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, 0.45), matMetalBlue);
+      rib.position.set(x, ROOM_H / 2, z);
+      room.add(rib);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, ROOM_D), matMetalBlue);
+    top.position.set(x, ROOM_H, 0);
+    room.add(top);
+
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, ROOM_D), matMetalBlue);
+    bot.position.set(x, 0.18, 0);
+    room.add(bot);
+  }
+  buildSideWall(-1);
+  buildSideWall(1);
+
+  // --- ЗАДНЯЯ СТЕНА + ШЛЮЗ-ЛИФТ ---
+  (function buildBackWall() {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, ROOM_H, 0.4), matMetalBlue);
+    wall.position.set(0, ROOM_H / 2, HALF_D);
+    room.add(wall);
+
+    const gateMat = new THREE.MeshStandardMaterial({
+      map: panelTex.map,
+      bumpMap: panelTex.bumpMap,
+      bumpScale: 0.06,
+      roughnessMap: panelTex.roughnessMap,
+      color: 0xffffff,
       metalness: 0.9,
-      roughness: 0.5,
-      emissive: 0x0a1220,
-      emissiveIntensity: 0.45
+      roughness: 0.55,
+      emissive: 0x04182a,
+      emissiveIntensity: 0.6
     });
-    plateMat.map.needsUpdate = true;
-    plateMat.map.repeat.set(2, 6);
+    const gate = new THREE.Mesh(new THREE.BoxGeometry(4.5, 6, 0.45), gateMat);
+    gate.position.set(0, 3, HALF_D - 0.05);
+    room.add(gate);
 
-    const plateConfigs = [
-      { side:  1, y: 100, h: 60, w: 22, d: 4, phase: 0.0 },
-      { side: -1, y: 100, h: 60, w: 22, d: 4, phase: Math.PI },
-      { side:  1, y: 240, h: 60, w: 18, d: 4, phase: 0.5 },
-      { side: -1, y: 240, h: 60, w: 18, d: 4, phase: 2.0 },
-      { side:  1, y: 380, h: 55, w: 15, d: 3.5, phase: 1.2 },
-      { side: -1, y: 380, h: 55, w: 15, d: 3.5, phase: 3.2 },
-      { side:  1, y: 520, h: 50, w: 12, d: 3, phase: 2.2 },
-      { side: -1, y: 520, h: 50, w: 12, d: 3, phase: 0.8 }
-    ];
+    const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 6.4, 0.5), matMetalBlue);
+    frameL.position.set(-2.55, 3, HALF_D - 0.05);
+    room.add(frameL);
+    const frameR = new THREE.Mesh(new THREE.BoxGeometry(0.35, 6.4, 0.5), matMetalBlue);
+    frameR.position.set(2.55, 3, HALF_D - 0.05);
+    room.add(frameR);
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.35, 0.5), matMetalBlue);
+    frameTop.position.set(0, 6.3, HALF_D - 0.05);
+    room.add(frameTop);
 
-    plateConfigs.forEach(p => {
-      let section = sections[0];
-      for (const s of sections) {
-        if (p.y >= s.y && p.y < s.y + s.h) { section = s; break; }
-      }
-      const t = (p.y - section.y) / section.h;
-      const faceW = section.botW + (section.topW - section.botW) * t;
-      const baseX = p.side * (faceW / 2 + p.d / 2);
-
-      const geo = new THREE.BoxGeometry(p.d, p.h, p.w);
-      const plate = new THREE.Mesh(geo, plateMat);
-      plate.position.set(baseX, p.y, 0);
-      plate.userData = {
-        side: p.side,
-        baseX: baseX,
-        phase: p.phase,
-        range: 7 + Math.random() * 4
-      };
-      citadelGroup.add(plate);
-      armoredPlates.push(plate);
-    });
-
-    // Реакторное ядро
-    const coreGeo = new THREE.SphereGeometry(28, 24, 24);
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0x60c8ff,
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x3a90ff,
       transparent: true,
       opacity: 0.85,
-      fog: false
-    });
-    reactorCore = new THREE.Mesh(coreGeo, coreMat);
-    reactorCore.position.set(0, 410, 0);
-    citadelGroup.add(reactorCore);
-
-    const haloGeo = new THREE.RingGeometry(32, 44, 40);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0x60c8ff,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.35,
       blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false
+      depthWrite: false
     });
-    reactorHalo = new THREE.Mesh(haloGeo, haloMat);
-    reactorHalo.position.set(0, 410, 0);
-    reactorHalo.rotation.x = Math.PI / 2;
-    citadelGroup.add(reactorHalo);
-
-    coreLight = new THREE.PointLight(0x60c8ff, 5, 700, 2);
-    coreLight.position.set(0, 410, 0);
-    citadelGroup.add(coreLight);
-
-    // Тросы-опоры
-    const cableMat = new THREE.LineBasicMaterial({ color: 0x1a2a3f });
-    for (let i = 0; i < 6; i++) {
-      const angle = (i / 6) * Math.PI * 2;
-      const pts = [];
-      for (let t = 0; t <= 10; t++) {
-        const p = t / 10;
-        const y = 500 - p * 500;
-        const r = 20 + (180 - 20) * p;
-        pts.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
-      }
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      citadelGroup.add(new THREE.Line(geo, cableMat));
+    for (let i = -1; i <= 1; i++) {
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 5.2, 0.05), glowMat);
+      glow.position.set(i * 0.9, 3, HALF_D - 0.28);
+      room.add(glow);
     }
 
-    // Луч портала из вершины
-    const portalBeamGeo = new THREE.CylinderGeometry(8, 3, 1650, 12, 1, true);
-    const portalBeamMat = new THREE.MeshBasicMaterial({
-      color: 0x70c8ff,
+    const topGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x3a90ff,
       transparent: true,
-      opacity: 0.22,
-      side: THREE.DoubleSide,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false
+      depthWrite: false
     });
-    const portalBeam = new THREE.Mesh(portalBeamGeo, portalBeamMat);
-    portalBeam.position.y = 850 + 825;
-    citadelGroup.add(portalBeam);
+    const topGlow = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 0.1), topGlowMat);
+    topGlow.position.set(0, 6.6, HALF_D - 0.3);
+    room.add(topGlow);
+  })();
 
-    // Верхнее свечение портала
-    const portalGeo = new THREE.SphereGeometry(16, 16, 16);
-    const portalMat = new THREE.MeshBasicMaterial({
-      color: 0x90d8ff,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      fog: false
-    });
-    const portal = new THREE.Mesh(portalGeo, portalMat);
-    portal.position.y = 850;
-    citadelGroup.add(portal);
-
-    // Патрульные транспорты вокруг шпиля
-    for (let i = 0; i < 4; i++) {
-      const ship = createTransport();
-      ship.userData.orbit = {
-        radius: 65 + i * 16,
-        height: 720 + i * 30,
-        speed: 0.18 + Math.random() * 0.1,
-        phase: Math.random() * Math.PI * 2
-      };
-      citadelGroup.add(ship);
-      transports.push(ship);
+  // --- АРХИТЕКТУРА: НАКЛОННЫЕ РЁБРА, КАБЕЛИ, КОЛОННЫ ---
+  (function buildArchitecture() {
+    function slantedRib(x, z, rotZ, rotX) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.55, ROOM_H * 0.95, 0.55), matMetalBlue);
+      rib.position.set(x, ROOM_H / 2, z);
+      rib.rotation.z = rotZ;
+      rib.rotation.x = rotX;
+      room.add(rib);
     }
-  }
+    slantedRib(-HALF_W + 1.2, -HALF_D + 1.2, 0.16, 0.16);
+    slantedRib(-HALF_W + 1.2, HALF_D - 1.2, 0.16, -0.16);
+    slantedRib(HALF_W - 1.2, -HALF_D + 1.2, -0.16, 0.16);
+    slantedRib(HALF_W - 1.2, HALF_D - 1.2, -0.16, -0.16);
 
-  // ============================================================
-  // ГОРОД
-  // ============================================================
-  function buildCity() {
-    // Земля
-    const groundGeo = new THREE.PlaneGeometry(2400, 2400);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x050810,
-      metalness: 0.3,
-      roughness: 0.92
-    });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = 0;
-    scene.add(ground);
-
-    const windowTex = makeWindowTexture();
-    windowTex.wrapS = windowTex.wrapT = THREE.RepeatWrapping;
-
-    const buildingMats = [];
     for (let i = 0; i < 3; i++) {
-      const tex = windowTex.clone();
-      tex.needsUpdate = true;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(1 + i * 0.5, 2 + i * 1);
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0x05080e,
-        metalness: 0.55,
-        roughness: 0.72,
-        emissive: 0xffffff,
-        emissiveMap: tex,
-        emissiveIntensity: 1.5
-      });
-      buildingMats.push(mat);
+      const z = -12 + i * 12;
+      const rb = new THREE.Mesh(new THREE.BoxGeometry(0.5, ROOM_H * 0.85, 0.5), matMetalBlue);
+      rb.position.set(-HALF_W + 0.7, ROOM_H / 2, z);
+      room.add(rb);
+      const rb2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, ROOM_H * 0.85, 0.5), matMetalBlue);
+      rb2.position.set(HALF_W - 0.7, ROOM_H / 2, z);
+      room.add(rb2);
     }
 
-    const placed = [];
-    let attempts = 0;
-    while (placed.length < 78 && attempts < 600) {
-      attempts++;
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 55 + Math.random() * 850;
-      const x = Math.cos(angle) * dist;
-      const z = Math.sin(angle) * dist - 100;
-
-      // Пропускаем близко к Цитадели
-      if (Math.abs(x) < 100 && z < -140 && z > -340) continue;
-      // Пропускаем близко к платформе
-      if (Math.hypot(x, z) < 55) continue;
-      // Проверка пересечений
-      let ok = true;
-      for (const p of placed) {
-        if (Math.hypot(x - p.x, z - p.z) < 28) { ok = false; break; }
-      }
-      if (!ok) continue;
-
-      const w = 14 + Math.random() * 28;
-      const d = 14 + Math.random() * 28;
-      const h = 22 + Math.random() * 110;
-
-      const mat = buildingMats[Math.floor(Math.random() * buildingMats.length)];
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.set(x, h / 2, z);
-      mesh.rotation.y = Math.random() * Math.PI;
-      scene.add(mesh);
-      placed.push({ x, z });
+    function makeCable(p1, p2, sag) {
+      const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+      mid.y -= sag;
+      const curve = new THREE.CatmullRomCurve3([p1, mid, p2]);
+      const geo = new THREE.TubeGeometry(curve, 22, 0.055, 6, false);
+      const mesh = new THREE.Mesh(geo, matCable);
+      room.add(mesh);
     }
+
+    for (let i = 0; i < 5; i++) {
+      const z = -12 + i * 6;
+      makeCable(
+        new THREE.Vector3(-HALF_W + 0.8, ROOM_H - 0.5, z),
+        new THREE.Vector3(-HALF_W + 3.5, ROOM_H - 0.2, z + 2),
+        1.2
+      );
+      makeCable(
+        new THREE.Vector3(HALF_W - 0.8, ROOM_H - 0.5, z),
+        new THREE.Vector3(HALF_W - 3.5, ROOM_H - 0.2, z - 2),
+        1.2
+      );
+    }
+
+    makeCable(
+      new THREE.Vector3(-6, ROOM_H - 0.3, -12),
+      new THREE.Vector3(6, ROOM_H - 0.3, -4),
+      0.9
+    );
+    makeCable(
+      new THREE.Vector3(6, ROOM_H - 0.3, 4),
+      new THREE.Vector3(-6, ROOM_H - 0.3, 12),
+      0.9
+    );
+    makeCable(
+      new THREE.Vector3(-6, ROOM_H - 0.3, 6),
+      new THREE.Vector3(0, ROOM_H - 0.3, 14),
+      0.8
+    );
+
+    const colGeo = new THREE.BoxGeometry(0.7, ROOM_H, 0.7);
+    for (let i = 0; i < 4; i++) {
+      const z = -12 + i * 8;
+      const c1 = new THREE.Mesh(colGeo, matMetalBlue);
+      c1.position.set(-HALF_W + 0.6, ROOM_H / 2, z);
+      room.add(c1);
+      const c2 = new THREE.Mesh(colGeo, matMetalBlue);
+      c2.position.set(HALF_W - 0.6, ROOM_H / 2, z);
+      room.add(c2);
+    }
+  })();
+
+  // --- СВЕТЯЩИЕСЯ НАПОЛЬНЫЕ НАПРАВЛЯЮЩИЕ ---
+  function addFloorStrip(x1, z1, x2, z2, width, color) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const length = Math.sqrt(dx * dx + dz * dz);
+    const geo = new THREE.BoxGeometry(width, 0.05, length);
+    const mat = new THREE.MeshBasicMaterial({
+      color: color,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set((x1 + x2) / 2, 0.03, (z1 + z2) / 2);
+    mesh.rotation.y = Math.atan2(dx, dz);
+    room.add(mesh);
   }
 
-  // ============================================================
-  // ПОЕЗДА
-  // ============================================================
-  function createTrain(z, speed, startX) {
-    const train = new THREE.Group();
-    const carMat = new THREE.MeshStandardMaterial({
-      color: 0x0a1420,
-      metalness: 0.85,
-      roughness: 0.45
-    });
-    const windowMat = new THREE.MeshBasicMaterial({
-      color: 0x70c8ff,
-      transparent: true,
-      opacity: 0.9,
-      fog: false
-    });
+  // Фланговые направляющие вокруг колодца к столу
+  addFloorStrip(-4.5, 14, -4.5, -4.3, 0.12, 0x3080ff);
+  addFloorStrip(4.5, 14, 4.5, -4.3, 0.12, 0x3080ff);
+  // Поперечная направляющая перед столом
+  addFloorStrip(-4.5, -4.3, 4.5, -4.3, 0.12, 0x3080ff);
+  // От стола к визору
+  addFloorStrip(0, -8.7, 0, -13.7, 0.12, 0x3080ff);
 
-    const carCount = 6;
-    for (let i = 0; i < carCount; i++) {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(11, 3.5, 3.8), carMat);
-      body.position.set(-i * 13, 0, 0);
-      train.add(body);
-
-      const win = new THREE.Mesh(new THREE.BoxGeometry(10, 0.8, 3.85), windowMat);
-      win.position.set(-i * 13, 0.6, 0);
-      train.add(win);
-
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.3, 3.5), carMat);
-      roof.position.set(-i * 13, 2.0, 0);
-      train.add(roof);
+  // --- ПЫЛИНКИ В ЛУЧАХ СВЕТА ---
+  let dustPoints = null;
+  (function buildDust() {
+    const count = 320;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * ROOM_W;
+      positions[i * 3 + 1] = Math.random() * ROOM_H;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * ROOM_D;
     }
-
-    // Фара
-    const headMat = new THREE.MeshBasicMaterial({ color: 0xa0e0ff, fog: false });
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), headMat);
-    head.position.set(5.8, 0.5, 0);
-    train.add(head);
-
-    // Конус света фары
-    const beamGeo = new THREE.ConeGeometry(4, 25, 12, 1, true);
-    beamGeo.translate(0, -12.5, 0);
-    beamGeo.rotateZ(Math.PI / 2);
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0x80d0ff,
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.04,
+      color: 0x88c0ff,
       transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      fog: false
+      sizeAttenuation: true
     });
-    const beam = new THREE.Mesh(beamGeo, beamMat);
-    beam.position.set(5.8, 0.5, 0);
-    train.add(beam);
+    dustPoints = new THREE.Points(geo, mat);
+    room.add(dustPoints);
+  })();
 
-    train.position.set(startX, 8.2, z);
-    train.userData = { speed: speed };
-    scene.add(train);
-    trains.push(train);
-    return train;
-  }
+  // =====================================================================
+  // ТАКТИЧЕСКИЙ СТОЛ (ГОЛОГРАФИЧЕСКИЙ) — НА (0, 0, -6.5)
+  // =====================================================================
+  const holoGroup = new THREE.Group();
+  const holoRings = [];
+  let holoCitadelMesh = null;
+  let holoSectorsGroup = null;
 
-  function buildTrains() {
-    const trackY = 6;
-    const trackMat = new THREE.MeshStandardMaterial({
-      color: 0x0a1420,
-      metalness: 0.8,
+  (function buildHoloTable() {
+    const tableGroup = new THREE.Group();
+    tableGroup.position.set(TABLE_POS.x, 0, TABLE_POS.z);
+    room.add(tableGroup);
+
+    const baseGeo = new THREE.CylinderGeometry(1.55, 2.1, 1.2, 16);
+    const base = new THREE.Mesh(baseGeo, matMetalDark);
+    base.position.y = 0.6;
+    tableGroup.add(base);
+
+    const topGeo = new THREE.CylinderGeometry(1.7, 1.55, 0.22, 16);
+    const top = new THREE.Mesh(topGeo, matMetalBlue);
+    top.position.y = 1.31;
+    tableGroup.add(top);
+
+    const emitterMat = new THREE.MeshBasicMaterial({
+      color: 0x50c0ff,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const emitter = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.07, 8, 32), emitterMat);
+    emitter.rotation.x = Math.PI / 2;
+    emitter.position.y = 1.45;
+    tableGroup.add(emitter);
+
+    const projectorMat = new THREE.MeshBasicMaterial({
+      color: 0x40b0ff,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const projectorGeo = new THREE.CylinderGeometry(1.3, 0.55, 1.5, 20, 1, true);
+    const projector = new THREE.Mesh(projectorGeo, projectorMat);
+    projector.position.y = 2.2;
+    tableGroup.add(projector);
+
+    holoGroup.position.set(0, 2.55, 0);
+    tableGroup.add(holoGroup);
+
+    const holoMat = new THREE.MeshBasicMaterial({
+      color: 0x40c8ff,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+
+    const citGeo = new THREE.ConeGeometry(0.55, 1.4, 8, 1, true);
+    holoCitadelMesh = new THREE.Mesh(citGeo, holoMat);
+    holoCitadelMesh.position.y = 0.15;
+    holoGroup.add(holoCitadelMesh);
+
+    const innerGeo = new THREE.CylinderGeometry(0.12, 0.28, 1.2, 8, 1, true);
+    const inner = new THREE.Mesh(innerGeo, holoMat);
+    inner.position.y = 0.15;
+    holoGroup.add(inner);
+
+    holoSectorsGroup = new THREE.Group();
+    holoGroup.add(holoSectorsGroup);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const r = 0.95 + Math.random() * 0.25;
+      const sec = new THREE.Mesh(
+        new THREE.SphereGeometry(0.045, 6, 6),
+        holoMat
+      );
+      sec.position.set(Math.cos(a) * r, -0.35 + Math.random() * 0.25, Math.sin(a) * r);
+      holoSectorsGroup.add(sec);
+    }
+
+    const ringRadii = [1.05, 1.25, 1.45];
+    for (let i = 0; i < 3; i++) {
+      const g = new THREE.Group();
+      const torus = new THREE.Mesh(
+        new THREE.TorusGeometry(ringRadii[i], 0.016, 6, 64),
+        holoMat
+      );
+      torus.rotation.x = Math.PI / 2 + (i - 1) * 0.22;
+      g.add(torus);
+
+      const marker = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.08, 0.08),
+        new THREE.MeshBasicMaterial({
+          color: 0x90e8ff,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      marker.position.set(ringRadii[i], 0, 0);
+      g.add(marker);
+
+      g.position.y = 0.25;
+      g.rotation.y = i * 1.3;
+      holoGroup.add(g);
+      holoRings.push({ group: g, speed: 0.4 + i * 0.25 });
+    }
+  })();
+
+  // =====================================================================
+  // ПАНОРАМНЫЙ ВИЗОР — НА (0, 0, -14)
+  // =====================================================================
+  const visorEyepieceMat = new THREE.MeshBasicMaterial({
+    color: 0x50c8ff,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+
+  (function buildVisor() {
+    const g = new THREE.Group();
+    g.position.set(VISOR_POS.x, 0, VISOR_POS.z);
+    room.add(g);
+
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 1.25, 0.8),
+      matMetalDark
+    );
+    base.position.y = 0.62;
+    g.add(base);
+
+    const top = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 0.18, 0.9),
+      matMetalBlue
+    );
+    top.position.y = 1.32;
+    g.add(top);
+
+    const eyepiece = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 18, 18),
+      visorEyepieceMat
+    );
+    eyepiece.position.set(0, 1.55, 0.18);
+    g.add(eyepiece);
+
+    const lensRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.32, 0.05, 8, 24),
+      matMetalBlue
+    );
+    lensRing.rotation.x = Math.PI / 2;
+    lensRing.position.set(0, 1.55, 0.18);
+    g.add(lensRing);
+
+    const lensMat = new THREE.MeshBasicMaterial({
+      color: 0x70d8ff,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.28, 20), lensMat);
+    lens.rotation.y = Math.PI;
+    lens.position.set(0, 1.55, 0.5);
+    g.add(lens);
+
+    const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 0.5), matMetalBlue);
+    s1.position.set(-0.82, 0.95, 0);
+    g.add(s1);
+    const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 0.5), matMetalBlue);
+    s2.position.set(0.82, 0.95, 0);
+    g.add(s2);
+
+    const indMat = new THREE.MeshBasicMaterial({
+      color: 0x50c8ff,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    for (let i = 0; i < 4; i++) {
+      const ind = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.04), indMat);
+      ind.position.set(-0.35 + i * 0.25, 0.95, 0.42);
+      g.add(ind);
+    }
+  })();
+
+  // =====================================================================
+  // ВНЕШНЯЯ БАШНЯ (СМЕЩЕНА ВНИЗ НА 1.5 М)
+  // =====================================================================
+  (function buildTower() {
+    const towerMat = new THREE.MeshStandardMaterial({
+      color: 0x081220,
+      metalness: 0.85,
+      roughness: 0.42,
+      side: THREE.DoubleSide
+    });
+    const towerGeo = new THREE.CylinderGeometry(13, 36, 780, 16, 1, true);
+    const tower = new THREE.Mesh(towerGeo, towerMat);
+    tower.position.y = -391.5;
+    scene.add(tower);
+
+    const ribMat = new THREE.MeshStandardMaterial({
+      color: 0x0c1a30,
+      metalness: 0.85,
       roughness: 0.4
     });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rb = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 780, 1.2),
+        ribMat
+      );
+      const rr = 14 + i * 0.05;
+      rb.position.set(Math.cos(a) * rr, -391.5, Math.sin(a) * rr);
+      rb.rotation.y = a;
+      scene.add(rb);
+    }
 
-    // Эстакады
-    const trackZs = [-38, 42];
-    trackZs.forEach((tz, ti) => {
-      for (let i = 0; i < 2; i++) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(900, 0.3, 0.3), trackMat);
-        rail.position.set(0, trackY, tz + (i - 0.5) * 2.5);
-        scene.add(rail);
-      }
-      for (let x = -440; x <= 440; x += 60) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.2, trackY, 1.2), trackMat);
-        pillar.position.set(x, trackY / 2, tz);
-        scene.add(pillar);
-      }
-      // 2 поезда на каждой эстакаде
-      createTrain(tz, 7 + ti * 1.5, -420 + ti * 400);
-      createTrain(tz, 7 + ti * 1.5, -300 + ti * 200);
+    const bandMat = new THREE.MeshBasicMaterial({
+      color: 0x3080ff,
+      transparent: true,
+      opacity: 0.4,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
     });
-  }
+    for (let i = 0; i < 6; i++) {
+      const y = -60 - i * 120;
+      const rad = 14 + (i * 0.06) * 20;
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(rad, 0.4, 8, 48),
+        bandMat
+      );
+      band.rotation.x = Math.PI / 2;
+      band.position.y = y;
+      scene.add(band);
+    }
+  })();
 
-  // ============================================================
-  // ТРАНСПОРТЫ
-  // ============================================================
-  function createTransport() {
-    const group = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x0f1a26,
+  // =====================================================================
+  // ШПИЛЬ НАД ЗАЛОМ (НАЧИНАЕТСЯ НА ROOM_H + 1.5)
+  // =====================================================================
+  (function buildSpire() {
+    const spireMat = new THREE.MeshStandardMaterial({
+      color: 0x0a1525,
       metalness: 0.85,
       roughness: 0.42
     });
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0x70c8ff, fog: false });
+    const spireGeo = new THREE.CylinderGeometry(2.6, 9, 320, 10, 1, false);
+    const spire = new THREE.Mesh(spireGeo, spireMat);
+    spire.position.y = ROOM_H + 161.5;
+    scene.add(spire);
 
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(8, 2.5, 4), bodyMat);
-    group.add(hull);
-
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(2, 3, 4), bodyMat);
-    nose.rotation.z = -Math.PI / 2;
-    nose.rotation.y = Math.PI / 4;
-    nose.position.set(5.5, 0, 0);
-    group.add(nose);
-
-    const wingL = new THREE.Mesh(new THREE.BoxGeometry(4, 0.3, 3), bodyMat);
-    wingL.position.set(-1, 0, 3);
-    group.add(wingL);
-    const wingR = wingL.clone();
-    wingR.position.z = -3;
-    group.add(wingR);
-
-    const engine = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), glowMat);
-    engine.position.set(-4, 0, 0);
-    group.add(engine);
-
-    const navR = new THREE.MeshBasicMaterial({ color: 0xff4040, fog: false });
-    const navG = new THREE.MeshBasicMaterial({ color: 0x40ff40, fog: false });
-    const nav1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 6), navR);
-    nav1.position.set(0, 1.5, 2);
-    group.add(nav1);
-    const nav2 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 6), navG);
-    nav2.position.set(0, 1.5, -2);
-    group.add(nav2);
-
-    // Луч поискового прожектора вниз
-    const beamGeo = new THREE.ConeGeometry(2.5, 22, 10, 1, true);
-    beamGeo.translate(0, -11, 0);
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0x80d0ff,
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x3080ff,
       transparent: true,
-      opacity: 0.16,
-      side: THREE.DoubleSide,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    for (let i = 0; i < 4; i++) {
+      const y = ROOM_H + 61.5 + i * 70;
+      const rad = 8.5 - i * 1.6;
+      if (rad < 2) continue;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(rad, 0.25, 8, 32),
+        ringMat
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = y;
+      scene.add(ring);
+    }
+
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(2.2, 40, 10),
+      spireMat
+    );
+    tip.position.y = ROOM_H + 321.5 + 20;
+    scene.add(tip);
+  })();
+
+  // =====================================================================
+  // ПОРТАЛЬНЫЙ ЛУЧ
+  // =====================================================================
+  const portalBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x70d0ff,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const portalCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xe8f8ff,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+
+  (function buildPortal() {
+    const px = 0, py = 1500, pz = -1500;
+    const beamGeo = new THREE.CylinderGeometry(32, 55, 3200, 20, 1, true);
+    const beam = new THREE.Mesh(beamGeo, portalBeamMat);
+    beam.position.set(px, py, pz);
+    scene.add(beam);
+
+    const coreGeo = new THREE.CylinderGeometry(12, 22, 3200, 12, 1, true);
+    const core = new THREE.Mesh(coreGeo, portalCoreMat);
+    core.position.set(px, py, pz);
+    scene.add(core);
+
+    const baseGeo = new THREE.CylinderGeometry(80, 140, 200, 20, 1, true);
+    const base = new THREE.Mesh(baseGeo, portalBeamMat);
+    base.position.set(px, -100, pz);
+    scene.add(base);
+  })();
+
+  // =====================================================================
+  // ДЕТАЛИЗИРОВАННЫЙ ГОРОД СИТИ 17
+  // =====================================================================
+  let cityWindowsMat = null;
+  let cityWindowsTarget = 0.9;
+  let cityLightsGroup = null;
+  let cityFogPlanes = [];
+  const beaconLights = [];
+  const highwayLights = [];
+
+  function makeCloudTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(180,210,240,0.85)');
+    g.addColorStop(0.45, 'rgba(110,140,180,0.45)');
+    g.addColorStop(1, 'rgba(60,80,110,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+    return new THREE.CanvasTexture(c);
+  }
+
+  const cloudTex = makeCloudTexture();
+
+  (function buildCity() {
+    cityLightsGroup = new THREE.Group();
+    cityLightsGroup.position.y = -780;
+    scene.add(cityLightsGroup);
+
+    const groundGeo = new THREE.PlaneGeometry(3200, 3200);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x030508,
+      metalness: 0.2,
+      roughness: 0.95
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    cityLightsGroup.add(ground);
+
+    const matA = new THREE.MeshStandardMaterial({ color: 0x0a0c12, metalness: 0.2, roughness: 0.85 });
+    const matB = new THREE.MeshStandardMaterial({ color: 0x0f131a, metalness: 0.25, roughness: 0.8 });
+    const matC = new THREE.MeshStandardMaterial({ color: 0x080a10, metalness: 0.3, roughness: 0.7 });
+
+    const buildingData = [];
+    const beacons = [];
+
+    const BUILDING_COUNT = 300;
+    for (let i = 0; i < BUILDING_COUNT; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 55 + Math.random() * 900;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+
+      const roll = Math.random();
+
+      if (roll < 0.5) {
+        const w = 8 + Math.random() * 14;
+        const d = 8 + Math.random() * 14;
+        const h = 15 + Math.random() * 55;
+        const mat = Math.random() < 0.5 ? matA : matB;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        b.position.set(x, h / 2, z);
+        cityLightsGroup.add(b);
+        buildingData.push({ x: x, z: z, w: w, d: d, h: h });
+        if (h > 55) beacons.push({ x: x, y: h, z: z });
+      } else if (roll < 0.7) {
+        const w = 12 + Math.random() * 10;
+        const d = 12 + Math.random() * 10;
+        const h1 = 25 + Math.random() * 30;
+        const h2 = 18 + Math.random() * 18;
+        const h3 = 12 + Math.random() * 14;
+
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(w, h1, d), matA);
+        b1.position.set(x, h1 / 2, z);
+        cityLightsGroup.add(b1);
+
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, h2, d * 0.72), matB);
+        b2.position.set(x, h1 + h2 / 2, z);
+        cityLightsGroup.add(b2);
+
+        const b3 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, h3, d * 0.45), matC);
+        b3.position.set(x, h1 + h2 + h3 / 2, z);
+        cityLightsGroup.add(b3);
+
+        buildingData.push({ x: x, z: z, w: w, d: d, h: h1 });
+        beacons.push({ x: x, y: h1 + h2 + h3, z: z });
+      } else if (roll < 0.85) {
+        const w = 10 + Math.random() * 6;
+        const d = 10 + Math.random() * 6;
+        const h = 45 + Math.random() * 55;
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), matB);
+        body.position.set(x, h / 2, z);
+        cityLightsGroup.add(body);
+
+        const spireH = 20 + Math.random() * 30;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(w * 0.35, spireH, 5), matC);
+        spire.position.set(x, h + spireH / 2, z);
+        cityLightsGroup.add(spire);
+
+        buildingData.push({ x: x, z: z, w: w, d: d, h: h });
+        beacons.push({ x: x, y: h + spireH, z: z });
+      } else {
+        const w = 18 + Math.random() * 20;
+        const d = 14 + Math.random() * 14;
+        const h = 8 + Math.random() * 14;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), matA);
+        b.position.set(x, h / 2, z);
+        cityLightsGroup.add(b);
+        buildingData.push({ x: x, z: z, w: w, d: d, h: h });
+      }
+    }
+
+    // Окна (Points)
+    const WINDOW_COUNT = 9000;
+    const positions = new Float32Array(WINDOW_COUNT * 3);
+    const colors = new Float32Array(WINDOW_COUNT * 3);
+    for (let i = 0; i < WINDOW_COUNT; i++) {
+      const b = buildingData[Math.floor(Math.random() * buildingData.length)];
+      const side = Math.floor(Math.random() * 4);
+      const off = (Math.random() - 0.5) * 0.86;
+      const y = Math.random() * b.h;
+      let x, z;
+      if (side === 0) { x = b.x + (b.w / 2) * off; z = b.z + b.d / 2; }
+      else if (side === 1) { x = b.x + (b.w / 2) * off; z = b.z - b.d / 2; }
+      else if (side === 2) { x = b.x + b.w / 2; z = b.z + (b.d / 2) * off; }
+      else { x = b.x - b.w / 2; z = b.z + (b.d / 2) * off; }
+
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+
+      const r2 = Math.random();
+      if (r2 < 0.55) {
+        colors[i * 3] = 0.95; colors[i * 3 + 1] = 0.75; colors[i * 3 + 2] = 0.4;
+      } else if (r2 < 0.85) {
+        colors[i * 3] = 0.55; colors[i * 3 + 1] = 0.78; colors[i * 3 + 2] = 1.0;
+      } else {
+        colors[i * 3] = 1.0; colors[i * 3 + 1] = 0.9; colors[i * 3 + 2] = 0.7;
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    cityWindowsMat = new THREE.PointsMaterial({
+      size: 3.2,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      fog: false
+      sizeAttenuation: true
     });
-    const beam = new THREE.Mesh(beamGeo, beamMat);
-    group.add(beam);
 
-    return group;
-  }
+    const windows = new THREE.Points(geo, cityWindowsMat);
+    cityLightsGroup.add(windows);
 
-  function buildCityTransports() {
-    for (let i = 0; i < 18; i++) {
-      const t = createTransport();
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 90 + Math.random() * 480;
-      const height = 45 + Math.random() * 250;
-      t.position.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
-      t.userData.orbit = {
-        radius: radius,
-        height: height,
-        speed: (Math.random() < 0.5 ? 1 : -1) * (0.08 + Math.random() * 0.14),
-        phase: angle
-      };
-      scene.add(t);
-      transports.push(t);
-    }
-  }
-
-  // ============================================================
-  // ОБЛАКА
-  // ============================================================
-  function buildClouds() {
-    const cloudTex = makeCloudTexture();
-    for (let i = 0; i < 6; i++) {
-      const geo = new THREE.PlaneGeometry(1500, 1500);
-      const tex = cloudTex.clone();
-      tex.needsUpdate = true;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(3, 3);
-
+    // Красные маячки на высоких зданиях
+    const beaconGeo = new THREE.SphereGeometry(1.4, 8, 6);
+    for (let i = 0; i < beacons.length; i++) {
+      const bc = beacons[i];
       const mat = new THREE.MeshBasicMaterial({
-        map: tex,
+        color: 0xff2020,
         transparent: true,
-        opacity: 0.55,
-        depthWrite: false,
+        opacity: 1.0,
         blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        fog: false
+        depthWrite: false
       });
-
-      const cloud = new THREE.Mesh(geo, mat);
-      cloud.rotation.x = -Math.PI / 2;
-      cloud.rotation.z = Math.random() * Math.PI * 2;
-      cloud.position.set(
-        rand(-200, 200),
-        CONFIG.cloudBaseHeight + i * 25,
-        rand(-200, 200)
-      );
-      cloud.userData = { baseY: cloud.position.y, phase: Math.random() * Math.PI * 2 };
-      scene.add(cloud);
-      cloudLayers.push(cloud);
+      const beacon = new THREE.Mesh(beaconGeo, mat);
+      beacon.position.set(bc.x, bc.y + 1.5, bc.z);
+      beacon.userData.phase = Math.random() * Math.PI * 2;
+      beacon.userData.baseY = bc.y + 1.5;
+      cityLightsGroup.add(beacon);
+      beaconLights.push(beacon);
     }
-  }
 
-  // ============================================================
-  // ЛЕВИАФАНЫ
-  // ============================================================
-  function buildLeviathans() {
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x0a1520,
+    // Барьерные стены Альянса (концентрические кольца)
+    const barrierMat = new THREE.MeshBasicMaterial({
+      color: 0x3080ff,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    for (let i = 0; i < 3; i++) {
+      const r = 280 + i * 280;
+      const h = 90;
+      const cyl = new THREE.Mesh(
+        new THREE.CylinderGeometry(r, r, h, 48, 1, true),
+        barrierMat
+      );
+      cyl.position.y = h / 2;
+      cityLightsGroup.add(cyl);
+    }
+
+    // Магистрали с движущимися огнями
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: 0x101418,
+      metalness: 0.5,
+      roughness: 0.8
+    });
+    const road1 = new THREE.Mesh(new THREE.BoxGeometry(1800, 2, 18), roadMat);
+    road1.position.set(0, 8, 0);
+    cityLightsGroup.add(road1);
+    const road2 = new THREE.Mesh(new THREE.BoxGeometry(18, 2, 1800), roadMat);
+    road2.position.set(0, 8, 0);
+    cityLightsGroup.add(road2);
+
+    const lightMat = new THREE.MeshBasicMaterial({
+      color: 0xffdd88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    for (let i = 0; i < 40; i++) {
+      const isHorizontal = i % 2 === 0;
+      const light = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 2), lightMat);
+      light.position.y = 10;
+      if (isHorizontal) {
+        light.position.x = -900 + Math.random() * 1800;
+        light.position.z = (Math.random() - 0.5) * 14;
+        light.userData.axis = 'x';
+      } else {
+        light.position.x = (Math.random() - 0.5) * 14;
+        light.position.z = -900 + Math.random() * 1800;
+        light.userData.axis = 'z';
+      }
+      light.userData.speed = 25 + Math.random() * 45;
+      light.userData.dir = Math.random() < 0.5 ? 1 : -1;
+      cityLightsGroup.add(light);
+      highwayLights.push(light);
+    }
+
+    // Многослойный ночной смог над землёй
+    for (let i = 0; i < 5; i++) {
+      const fogMat = new THREE.MeshBasicMaterial({
+        map: cloudTex,
+        color: 0x2a4560,
+        transparent: true,
+        opacity: 0.16 + i * 0.07,
+        depthWrite: false,
+        blending: THREE.NormalBlending
+      });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), fogMat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.y = 2 + i * 14;
+      cityLightsGroup.add(plane);
+      cityFogPlanes.push(plane);
+    }
+  })();
+
+  // =====================================================================
+  // МНОГОСЛОЙНЫЕ ОБЛАКА + МОЛНИИ
+  // =====================================================================
+  let lightningLight = null;
+  let lightningTimer = 6;
+  let lightningFlash = 0;
+
+  (function buildCloudLayers() {
+    const cloudMat = new THREE.MeshBasicMaterial({
+      map: cloudTex,
+      color: 0x9ab4d4,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.NormalBlending
+    });
+    const cloudGeo = new THREE.PlaneGeometry(1, 1);
+
+    const layers = [
+      { y: -480, count: 8, scaleMin: 220, scaleMax: 420 },
+      { y: -400, count: 10, scaleMin: 200, scaleMax: 380 },
+      { y: -320, count: 10, scaleMin: 180, scaleMax: 340 },
+      { y: -250, count: 8, scaleMin: 160, scaleMax: 300 }
+    ];
+
+    for (let li = 0; li < layers.length; li++) {
+      const layer = layers[li];
+      for (let i = 0; i < layer.count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 200 + Math.random() * 900;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        const s = layer.scaleMin + Math.random() * (layer.scaleMax - layer.scaleMin);
+
+        const cloud = new THREE.Mesh(cloudGeo, cloudMat.clone());
+        cloud.material.opacity = 0.22 + Math.random() * 0.32;
+        cloud.position.set(x, layer.y + (Math.random() - 0.5) * 30, z);
+        cloud.scale.set(s, s, 1);
+        cloud.rotation.x = -Math.PI / 2;
+        cloud.rotation.z = Math.random() * Math.PI * 2;
+        scene.add(cloud);
+      }
+    }
+
+    lightningLight = new THREE.PointLight(0xaaddff, 0, 2400);
+    lightningLight.position.set(0, -400, -500);
+    scene.add(lightningLight);
+  })();
+
+  // =====================================================================
+  // ПАТРУЛЬНЫЕ ТРАНСПОРТЫ / ПОЕЗДА / ЛЕВИАФАНЫ
+  // =====================================================================
+  const transports = [];
+  const trains = [];
+  const leviathans = [];
+
+  (function buildPatrols() {
+    const transBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x2a3040,
+      metalness: 0.75,
+      roughness: 0.4,
+      emissive: 0x0a1828,
+      emissiveIntensity: 0.5
+    });
+    const engineMat = new THREE.MeshBasicMaterial({
+      color: 0x50d0ff,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    for (let i = 0; i < 5; i++) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(5, 2, 14), transBodyMat);
+      g.add(body);
+
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(4, 0.5, 4), transBodyMat);
+      wingL.position.set(-4, 0, -2);
+      g.add(wingL);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(4, 0.5, 4), transBodyMat);
+      wingR.position.set(4, 0, -2);
+      g.add(wingR);
+
+      const e1 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 2), engineMat);
+      e1.position.set(0, 0, 8);
+      g.add(e1);
+      const e2 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 2), engineMat);
+      e2.position.set(0, 0, -8);
+      g.add(e2);
+
+      const y = -110 - i * 45;
+      g.position.set(0, y, -250 - i * 60);
+
+      g.userData = {
+        type: 'transport',
+        label: 'ПАТРУЛЬНЫЙ СКАНЕР',
+        center: new THREE.Vector3(0, y, -320 - i * 55),
+        radius: 65 + i * 18,
+        angle: Math.random() * Math.PI * 2,
+        angularSpeed: 0.08 + i * 0.025
+      };
+      scene.add(g);
+      transports.push(g);
+    }
+
+    const trainMat = new THREE.MeshStandardMaterial({
+      color: 0x1c2230,
       metalness: 0.7,
-      roughness: 0.6
+      roughness: 0.45,
+      emissive: 0x060c16,
+      emissiveIntensity: 0.5
+    });
+    const trainLightMat = new THREE.MeshBasicMaterial({
+      color: 0xffd27a,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    for (let i = 0; i < 4; i++) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3, 30), trainMat);
+      g.add(body);
+      const lf = new THREE.Mesh(new THREE.BoxGeometry(2, 0.6, 1), trainLightMat);
+      lf.position.set(0, 0, 15.5);
+      g.add(lf);
+      const lb = new THREE.Mesh(new THREE.BoxGeometry(2, 0.6, 1), trainLightMat);
+      lb.position.set(0, 0, -15.5);
+      g.add(lb);
+
+      const r = 180 + i * 90;
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 2;
+      g.position.set(Math.cos(a) * r, -778, Math.sin(a) * r);
+
+      g.userData = {
+        type: 'train',
+        label: 'ТРАНСПОРТНЫЙ СОСТАВ АЛЬЯНСА',
+        center: new THREE.Vector3(0, -778, -280 - i * 80),
+        radius: 120 + i * 55,
+        angle: a,
+        angularSpeed: 0.05 + i * 0.01
+      };
+      scene.add(g);
+      trains.push(g);
+    }
+
+    const levMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1024,
+      metalness: 0.4,
+      roughness: 0.7,
+      emissive: 0x18082c,
+      emissiveIntensity: 0.55
+    });
+    const levGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x6040a0,
+      transparent: true,
+      opacity: 0.6,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
     });
 
     for (let i = 0; i < 3; i++) {
-      const lev = new THREE.Group();
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(6, 14, 10), levMat);
+      body.scale.set(1, 0.8, 1.5);
+      g.add(body);
 
-      const body = new THREE.Mesh(new THREE.BoxGeometry(120, 15, 25), bodyMat);
-      lev.add(body);
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(2.5, 12, 10), levMat);
+      tail.position.set(0, 0, 12);
+      tail.rotation.x = Math.PI / 2;
+      g.add(tail);
 
-      for (let j = 0; j < 4; j++) {
-        const seg = new THREE.Mesh(
-          new THREE.BoxGeometry(20, 12 - j * 2, 18 - j * 3),
-          bodyMat
-        );
-        seg.position.set(-70 - j * 18, 0, 0);
-        lev.add(seg);
-      }
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(5.5, 12, 8), levGlowMat);
+      glow.scale.set(1, 0.7, 1.4);
+      g.add(glow);
 
-      const head = new THREE.Mesh(new THREE.ConeGeometry(8, 25, 4), bodyMat);
-      head.rotation.z = -Math.PI / 2;
-      head.rotation.y = Math.PI / 4;
-      head.position.set(70, 0, 0);
-      lev.add(head);
+      const y = -230 - i * 50;
+      g.position.set(0, y, -280 - i * 80);
 
-      const glow = new THREE.Mesh(
-        new THREE.SphereGeometry(2, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0x80c8ff, fog: false })
-      );
-      glow.position.set(72, 0, 0);
-      lev.add(glow);
-
-      lev.position.set(
-        rand(-900, 900),
-        rand(420, 720),
-        rand(-1400, -800)
-      );
-      lev.rotation.y = Math.random() * Math.PI * 2;
-      lev.userData = {
-        speed: 2 + Math.random() * 3,
-        phase: Math.random() * Math.PI * 2,
-        baseX: lev.position.x
+      g.userData = {
+        type: 'leviathan',
+        label: 'ЛЕВИАФАН ВЕРХНЕГО СЛОЯ',
+        center: new THREE.Vector3(0, y, -320 - i * 70),
+        radius: 90 + i * 30,
+        angle: Math.random() * Math.PI * 2,
+        angularSpeed: 0.04 + i * 0.015
       };
-      scene.add(lev);
-      leviathans.push(lev);
+      scene.add(g);
+      leviathans.push(g);
     }
-  }
+  })();
 
-  // ============================================================
-  // ПЛАТФОРМА-ЛИФТ
-  // ============================================================
-  function buildPlatform() {
-    platform = new THREE.Group();
-    platform.position.set(0, CONFIG.levels[1].y, 0);
-    scene.add(platform);
+  // =====================================================================
+  // ИГРОК, УПРАВЛЕНИЕ
+  // =====================================================================
+  const player = {
+    position: new THREE.Vector3(0, PLAYER_EYE, 12),
+    yaw: 0,
+    pitch: -0.05,
+    bob: 0
+  };
 
-    const metalTex = makeMetalTexture();
-    metalTex.repeat.set(2, 3);
-    const bumpTex = makeBumpTexture();
-    bumpTex.repeat.set(2, 3);
+  const joystick = { x: 0, y: 0, active: false, touchId: null };
+  const lookTouch = { id: null, lastX: 0, lastY: 0 };
 
-    const metalMat = new THREE.MeshStandardMaterial({
-      map: metalTex,
-      bumpMap: bumpTex,
-      bumpScale: 1.2,
-      color: 0x1a2838,
-      metalness: 0.85,
-      roughness: 0.5,
-      emissive: 0x0a1220,
-      emissiveIntensity: 0.35
-    });
-
-    // Пол 22x36
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(22, 0.6, 36), metalMat);
-    floor.position.y = -0.3;
-    platform.add(floor);
-
-    // Рама снизу
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(20, 0.8, 34),
-      new THREE.MeshStandardMaterial({ color: 0x0a1220, metalness: 0.9, roughness: 0.5 })
-    );
-    frame.position.y = -0.9;
-    platform.add(frame);
-
-    // Перила
-    const railMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2a3f,
-      metalness: 0.85,
-      roughness: 0.3,
-      transparent: true,
-      opacity: 0.78
-    });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x4a90d0,
-      metalness: 0.2,
-      roughness: 0.1,
-      transparent: true,
-      opacity: 0.28,
-      emissive: 0x2a6eb0,
-      emissiveIntensity: 0.45
-    });
-
-    const rh = 1.2;
-
-    // Короткие стороны (X = 22)
-    for (let s = -1; s <= 1; s += 2) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(22, rh, 0.1), railMat);
-      rail.position.set(0, rh / 2, s * 17.9);
-      platform.add(rail);
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(22, rh * 0.8, 0.05), glassMat);
-      glass.position.set(0, rh / 2, s * 17.9);
-      platform.add(glass);
-    }
-
-    // Длинные стороны (Z = 36)
-    for (let s = -1; s <= 1; s += 2) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, rh, 36), railMat);
-      rail.position.set(s * 10.9, rh / 2, 0);
-      platform.add(rail);
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.05, rh * 0.8, 36), glassMat);
-      glass.position.set(s * 10.9, rh / 2, 0);
-      platform.add(glass);
-    }
-
-    // Мачты прожекторов по углам
-    const mastMat = new THREE.MeshStandardMaterial({
-      color: 0x0a1220,
-      metalness: 0.85,
-      roughness: 0.45
-    });
-    const corners = [[-10, -17], [10, -17], [-10, 17], [10, 17]];
-    corners.forEach(([x, z]) => {
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 4, 6), mastMat);
-      mast.position.set(x, 2, z);
-      platform.add(mast);
-
-      const lamp = new THREE.Mesh(
-        new THREE.SphereGeometry(0.35, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0x80d0ff, fog: false })
-      );
-      lamp.position.set(x, 4.1, z);
-      platform.add(lamp);
-
-      const light = new THREE.PointLight(0x80d0ff, 0.8, 22, 2);
-      light.position.set(x, 4.1, z);
-      platform.add(light);
-    });
-
-    // Кромка
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: 0x0a1420,
-      metalness: 0.95,
-      roughness: 0.35
-    });
-    [
-      { pos: [0, 0.05, -17.95], size: [22.3, 0.15, 0.15] },
-      { pos: [0, 0.05, 17.95], size: [22.3, 0.15, 0.15] },
-      { pos: [-10.95, 0.05, 0], size: [0.15, 0.15, 36.3] },
-      { pos: [10.95, 0.05, 0], size: [0.15, 0.15, 36.3] }
-    ].forEach(e => {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(...e.size), edgeMat);
-      box.position.set(...e.pos);
-      platform.add(box);
-    });
-
-    // Прожектор
-    spotlight = new THREE.SpotLight(0xa0e0ff, 2.8, 900, Math.PI / 9, 0.5, 1.4);
-    spotlight.position.set(0, 5, 0);
-    platform.add(spotlight);
-    platform.add(spotlight.target);
-    spotlight.target.position.set(0, 5, -500);
-
-    // Видимый конус света
-    beamHolder = new THREE.Object3D();
-    beamHolder.position.set(0, 5, 0);
-    beamHolder.rotation.order = 'YXZ';
-    platform.add(beamHolder);
-
-    const beamLen = 500;
-    const beamGeo = new THREE.ConeGeometry(30, beamLen, 24, 1, true);
-    beamGeo.translate(0, -beamLen / 2, 0);
-    beamGeo.rotateX(Math.PI / 2);
-
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0x80d0ff,
-      transparent: true,
-      opacity: 0.09,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false
-    });
-    spotlightBeam = new THREE.Mesh(beamGeo, beamMat);
-    beamHolder.add(spotlightBeam);
-  }
-
-  // ============================================================
-  // СБОРКА МИРА
-  // ============================================================
-  buildPlatform();
-  buildCitadel();
-  buildCity();
-  buildTrains();
-  buildCityTransports();
-  buildClouds();
-  buildLeviathans();
-
-  // ============================================================
-  // ПОСТОБРАБОТКА (BLOOM)
-  // ============================================================
-  try {
-    if (typeof THREE.EffectComposer !== 'undefined' &&
-        typeof THREE.UnrealBloomPass !== 'undefined' &&
-        typeof THREE.RenderPass !== 'undefined') {
-      composer = new THREE.EffectComposer(renderer);
-      composer.addPass(new THREE.RenderPass(scene, camera));
-
-      const bloom = new THREE.UnrealBloomPass(
-        new THREE.Vector2(window.innerWidth, window.innerHeight),
-        0.65,
-        0.55,
-        0.82
-      );
-      composer.addPass(bloom);
-    } else {
-      console.warn('[Citadel] Bloom недоступен, используем базовый рендер');
-    }
-  } catch (e) {
-    console.warn('[Citadel] Ошибка настройки bloom:', e);
-    composer = null;
-  }
-
-  // ============================================================
-  // УПРАВЛЕНИЕ — ДЖОЙСТИК
-  // ============================================================
-  const joystickZone = document.getElementById('joystick-zone');
-  const joystick = document.getElementById('joystick');
-  const joystickKnob = document.getElementById('joystick-knob');
-
-  function onJoyStart(e) {
-    e.preventDefault();
-    if (joystickPointerId !== null) return;
-    const touch = e.changedTouches[0];
-    joystickPointerId = touch.identifier;
-
-    const rect = joystickZone.getBoundingClientRect();
-    const lx = touch.clientX - rect.left;
-    const ly = touch.clientY - rect.top;
-    joystick.style.left = lx + 'px';
-    joystick.style.top = ly + 'px';
-
-    joystickBase.x = touch.clientX;
-    joystickBase.y = touch.clientY;
-    joystickKnob.style.transform = 'translate(0, 0)';
-
-    joystick.classList.add('is-active');
-    joystickZone.classList.add('is-active');
-  }
-
-  function onJoyMove(e) {
-    e.preventDefault();
-    for (const touch of e.changedTouches) {
-      if (touch.identifier !== joystickPointerId) continue;
-      const dx = touch.clientX - joystickBase.x;
-      const dy = touch.clientY - joystickBase.y;
-      const dist = Math.hypot(dx, dy);
-      const maxR = 50;
-      const cd = Math.min(dist, maxR);
-      const ang = Math.atan2(dy, dx);
-      const kx = Math.cos(ang) * cd;
-      const ky = Math.sin(ang) * cd;
-      joystickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
-      joystickVector.x = kx / maxR;
-      joystickVector.y = ky / maxR;
-    }
-  }
-
-  function onJoyEnd(e) {
-    for (const touch of e.changedTouches) {
-      if (touch.identifier !== joystickPointerId) continue;
-      joystickPointerId = null;
-      joystickKnob.style.transform = 'translate(0, 0)';
-      joystickVector.x = 0;
-      joystickVector.y = 0;
-      joystick.classList.remove('is-active');
-      joystickZone.classList.remove('is-active');
-      joystick.style.left = '50%';
-      joystick.style.top = '50%';
-    }
-  }
-
-  joystickZone.addEventListener('touchstart', onJoyStart, { passive: false });
-  joystickZone.addEventListener('touchmove', onJoyMove, { passive: false });
-  joystickZone.addEventListener('touchend', onJoyEnd, { passive: false });
-  joystickZone.addEventListener('touchcancel', onJoyEnd, { passive: false });
-
-  // ============================================================
-  // УПРАВЛЕНИЕ — ОБЗОР
-  // ============================================================
+  const joyZone = document.getElementById('joystick-zone');
+  const joyKnob = document.getElementById('joystick-knob');
   const lookZone = document.getElementById('look-zone');
 
-  function onLookStart(e) {
-    e.preventDefault();
-    if (lookPointerId !== null) return;
-    const touch = e.changedTouches[0];
-    lookPointerId = touch.identifier;
-    lookLast.x = touch.clientX;
-    lookLast.y = touch.clientY;
+  let joyStartX = 0;
+  let joyStartY = 0;
+
+  function initJoystick() {
+    const rect = joyZone.getBoundingClientRect();
+    joyStartX = rect.left + rect.width / 2;
+    joyStartY = rect.top + rect.height / 2;
   }
 
-  function onLookMove(e) {
-    e.preventDefault();
-    for (const touch of e.changedTouches) {
-      if (touch.identifier !== lookPointerId) continue;
-      const dx = touch.clientX - lookLast.x;
-      const dy = touch.clientY - lookLast.y;
-      lookLast.x = touch.clientX;
-      lookLast.y = touch.clientY;
-
-      cameraTargetYaw -= dx * CONFIG.lookSensitivity;
-      cameraTargetPitch -= dy * CONFIG.lookSensitivity;
-      cameraTargetPitch = clamp(
-        cameraTargetPitch,
-        -Math.PI / 2 + 0.08,
-        Math.PI / 2 - 0.08
-      );
-    }
+  function moveJoystick(cx, cy) {
+    const rect = joyZone.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const dx = cx - centerX;
+    const dy = cy - centerY;
+    const maxR = rect.width * 0.36;
+    const dist = Math.min(Math.sqrt(dx * dx + dy * dy), maxR);
+    const ang = Math.atan2(dy, dx);
+    const nx = Math.cos(ang) * dist / maxR;
+    const ny = Math.sin(ang) * dist / maxR;
+    joystick.x = nx;
+    joystick.y = ny;
+    joyKnob.style.left = 'calc(50% + ' + (nx * maxR) + 'px)';
+    joyKnob.style.top = 'calc(50% + ' + (ny * maxR) + 'px)';
   }
 
-  function onLookEnd(e) {
-    for (const touch of e.changedTouches) {
-      if (touch.identifier === lookPointerId) {
-        lookPointerId = null;
+  function resetJoystick() {
+    joystick.x = 0;
+    joystick.y = 0;
+    joystick.active = false;
+    joystick.touchId = null;
+    joyKnob.style.left = '50%';
+    joyKnob.style.top = '50%';
+  }
+
+  joyZone.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    ensureAudio();
+    if (visorActive || menuOpen) return;
+    const t = e.changedTouches[0];
+    joystick.active = true;
+    joystick.touchId = t.identifier;
+    initJoystick();
+    moveJoystick(t.clientX, t.clientY);
+  }, { passive: false });
+
+  joyZone.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    if (!joystick.active) return;
+    const t = Array.from(e.changedTouches).find(function (tt) { return tt.identifier === joystick.touchId; });
+    if (!t) return;
+    moveJoystick(t.clientX, t.clientY);
+  }, { passive: false });
+
+  joyZone.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    resetJoystick();
+  }, { passive: false });
+
+  joyZone.addEventListener('touchcancel', function (e) {
+    e.preventDefault();
+    resetJoystick();
+  }, { passive: false });
+
+  lookZone.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    ensureAudio();
+    const t = e.changedTouches[0];
+    lookTouch.id = t.identifier;
+    lookTouch.lastX = t.clientX;
+    lookTouch.lastY = t.clientY;
+  }, { passive: false });
+
+  lookZone.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    const t = Array.from(e.changedTouches).find(function (tt) { return tt.identifier === lookTouch.id; });
+    if (!t) return;
+    const dx = t.clientX - lookTouch.lastX;
+    const dy = t.clientY - lookTouch.lastY;
+
+    const sensFactor = visorActive ? Math.pow(visorZoom, 0.7) : 1;
+    const sens = 0.0048 / sensFactor;
+
+    player.yaw -= dx * sens;
+    player.pitch -= dy * sens;
+    player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch));
+    lookTouch.lastX = t.clientX;
+    lookTouch.lastY = t.clientY;
+  }, { passive: false });
+
+  lookZone.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    lookTouch.id = null;
+  }, { passive: false });
+
+  lookZone.addEventListener('touchcancel', function (e) {
+    e.preventDefault();
+    lookTouch.id = null;
+  }, { passive: false });
+
+  // =====================================================================
+  // КОЛЛИЗИИ
+  // =====================================================================
+  const obstacles = [
+    { x: TABLE_POS.x, z: TABLE_POS.z, r: 2.15 },
+    { x: VISOR_POS.x, z: VISOR_POS.z, r: 1.15 }
+  ];
+
+  function resolveCollision(pos) {
+    if (pos.x > HALF_W - ROOM_MARGIN) pos.x = HALF_W - ROOM_MARGIN;
+    if (pos.x < -HALF_W + ROOM_MARGIN) pos.x = -HALF_W + ROOM_MARGIN;
+    if (pos.z > HALF_D - ROOM_MARGIN) pos.z = HALF_D - ROOM_MARGIN;
+    if (pos.z < -HALF_D + ROOM_MARGIN) pos.z = -HALF_D + ROOM_MARGIN;
+
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      const dx = pos.x - o.x;
+      const dz = pos.z - o.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d < o.r) {
+        if (d < 0.0001) {
+          pos.x = o.x + o.r;
+        } else {
+          const nx = dx / d;
+          const nz = dz / d;
+          pos.x = o.x + nx * o.r;
+          pos.z = o.z + nz * o.r;
+        }
       }
     }
   }
 
-  lookZone.addEventListener('touchstart', onLookStart, { passive: false });
-  lookZone.addEventListener('touchmove', onLookMove, { passive: false });
-  lookZone.addEventListener('touchend', onLookEnd, { passive: false });
-  lookZone.addEventListener('touchcancel', onLookEnd, { passive: false });
+  function updatePlayer(dt) {
+    if (menuOpen || visorActive) {
+      camera.position.copy(player.position);
+      camera.rotation.y = player.yaw;
+      camera.rotation.x = player.pitch;
+      return;
+    }
 
-  // ============================================================
-  // КНОПКИ
-  // ============================================================
-  const btnElevator = document.getElementById('btn-elevator');
-  const elevatorLabel = document.getElementById('elevator-label');
-  const btnSpotlight = document.getElementById('btn-spotlight');
-  const btnUiToggle = document.getElementById('btn-ui-toggle');
+    const forwardX = -Math.sin(player.yaw);
+    const forwardZ = -Math.cos(player.yaw);
+    const rightX = Math.cos(player.yaw);
+    const rightZ = -Math.sin(player.yaw);
 
-  btnElevator.addEventListener('click', startElevator);
+    const speed = PLAYER_SPEED;
+    const moveX = forwardX * (-joystick.y) + rightX * joystick.x;
+    const moveZ = forwardZ * (-joystick.y) + rightZ * joystick.x;
 
-  btnSpotlight.addEventListener('click', () => {
-    spotlightOn = !spotlightOn;
-    btnSpotlight.classList.toggle('active', spotlightOn);
-    if (spotlight) spotlight.visible = spotlightOn;
-    if (spotlightBeam) spotlightBeam.visible = spotlightOn;
-  });
-
-  btnUiToggle.addEventListener('click', () => {
-    document.body.classList.toggle('ui-hidden');
-    const hidden = document.body.classList.contains('ui-hidden');
-    const svg = btnUiToggle.querySelector('svg');
-    if (hidden) {
-      svg.innerHTML =
-        '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>';
+    const mag = Math.sqrt(moveX * moveX + moveZ * moveZ);
+    if (mag > 0.001) {
+      const scale = Math.min(1, mag);
+      player.position.x += (moveX / mag) * scale * speed * dt;
+      player.position.z += (moveZ / mag) * scale * speed * dt;
+      player.bob += dt * 8 * scale;
     } else {
-      svg.innerHTML =
-        '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>';
-    }
-  });
-
-  // ============================================================
-  // ЛИФТ
-  // ============================================================
-  function startElevator() {
-    if (elevatorActive || !platform) return;
-    currentLevel = (currentLevel + 1) % CONFIG.levels.length;
-    elevatorStartY = platform.position.y;
-    elevatorStartTime = clock.elapsedTime;
-    elevatorActive = true;
-
-    if (elevatorLabel) {
-      elevatorLabel.textContent = CONFIG.levels[currentLevel].label;
+      player.bob *= 0.9;
     }
 
-    if (elevatorHumGain && audioCtx) {
-      try {
-        const now = audioCtx.currentTime;
-        elevatorHumGain.gain.cancelScheduledValues(now);
-        elevatorHumGain.gain.setValueAtTime(0.0001, now);
-        elevatorHumGain.gain.linearRampToValueAtTime(0.35, now + 0.6);
-        elevatorHumGain.gain.linearRampToValueAtTime(0.35, now + CONFIG.elevatorDuration - 0.6);
-        elevatorHumGain.gain.linearRampToValueAtTime(0.0001, now + CONFIG.elevatorDuration + 0.2);
-      } catch (e) {}
-    }
+    resolveCollision(player.position);
+
+    const bobY = Math.sin(player.bob) * 0.04;
+
+    camera.position.set(
+      player.position.x,
+      PLAYER_EYE + bobY,
+      player.position.z
+    );
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch;
   }
 
-  // ============================================================
+  // =====================================================================
   // АУДИО
-  // ============================================================
-  function initAudio() {
-    if (audioCtx) return;
+  // =====================================================================
+  let audioCtx = null;
+  let audioReady = false;
+
+  function ensureAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       audioCtx = new AC();
+      audioReady = true;
+      startAmbientHum();
+    } catch (e) {}
+  }
 
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
-
-      // Гул реактора
+  function startAmbientHum() {
+    if (!audioCtx) return;
+    try {
       const osc1 = audioCtx.createOscillator();
       osc1.type = 'sawtooth';
       osc1.frequency.value = 42;
+
       const osc2 = audioCtx.createOscillator();
       osc2.type = 'sine';
-      osc2.frequency.value = 63;
+      osc2.frequency.value = 84;
 
-      const filt = audioCtx.createBiquadFilter();
-      filt.type = 'lowpass';
-      filt.frequency.value = 200;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 180;
+      filter.Q.value = 3;
 
-      reactorGain = audioCtx.createGain();
-      reactorGain.gain.value = 0.055;
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.035;
 
-      osc1.connect(filt);
-      osc2.connect(filt);
-      filt.connect(reactorGain);
-      reactorGain.connect(audioCtx.destination);
+      osc1.connect(filter);
+      osc2.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+
       osc1.start();
       osc2.start();
 
-      // Гул лифта
-      const elevOsc = audioCtx.createOscillator();
-      elevOsc.type = 'sawtooth';
-      elevOsc.frequency.value = 55;
-      const elevFilt = audioCtx.createBiquadFilter();
-      elevFilt.type = 'lowpass';
-      elevFilt.frequency.value = 180;
-      elevatorHumGain = audioCtx.createGain();
-      elevatorHumGain.gain.value = 0.0001;
-      elevOsc.connect(elevFilt);
-      elevFilt.connect(elevatorHumGain);
-      elevatorHumGain.connect(audioCtx.destination);
-      elevOsc.start();
+      const lfo = audioCtx.createOscillator();
+      lfo.frequency.value = 0.08;
+      const lfoGain = audioCtx.createGain();
+      lfoGain.gain.value = 12;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+      lfo.start();
+    } catch (e) {}
+  }
 
-      // Ветер (белый шум)
-      const bufSize = audioCtx.sampleRate * 2;
-      const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = Math.random() * 2 - 1;
+  function playAlarmSiren() {
+    if (!audioCtx) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      osc.type = 'square';
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1400;
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      const now = audioCtx.currentTime;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(0.13, now + 0.05);
+
+      for (let i = 0; i < 6; i++) {
+        osc.frequency.setValueAtTime(620, now + i * 0.65);
+        osc.frequency.linearRampToValueAtTime(920, now + i * 0.65 + 0.32);
+        osc.frequency.linearRampToValueAtTime(620, now + i * 0.65 + 0.64);
+      }
+      gain.gain.setValueAtTime(0.13, now + 3.6);
+      gain.gain.linearRampToValueAtTime(0.001, now + 4.0);
+
+      osc.start(now);
+      osc.stop(now + 4.1);
+    } catch (e) {}
+  }
+
+  function playReactorPulseSound() {
+    if (!audioCtx) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(55, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(22, audioCtx.currentTime + 2.4);
+
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.55, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 2.8);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 3.0);
+
+      const bufferSize = audioCtx.sampleRate * 1.2;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
       }
       const noise = audioCtx.createBufferSource();
-      noise.buffer = buf;
-      noise.loop = true;
+      noise.buffer = buffer;
 
-      const wFilt = audioCtx.createBiquadFilter();
-      wFilt.type = 'bandpass';
-      wFilt.frequency.value = 420;
-      wFilt.Q.value = 0.8;
+      const nFilter = audioCtx.createBiquadFilter();
+      nFilter.type = 'lowpass';
+      nFilter.frequency.value = 400;
 
-      windGain = audioCtx.createGain();
-      windGain.gain.value = 0.02;
+      const nGain = audioCtx.createGain();
+      nGain.gain.value = 0.18;
 
-      noise.connect(wFilt);
-      wFilt.connect(windGain);
-      windGain.connect(audioCtx.destination);
+      noise.connect(nFilter);
+      nFilter.connect(nGain);
+      nGain.connect(audioCtx.destination);
       noise.start();
+    } catch (e) {}
+  }
 
-      nextAnnouncement = clock.elapsedTime + 4;
-    } catch (e) {
-      console.warn('[Citadel] Audio init failed:', e);
+  function playPowerToggleSound(on) {
+    if (!audioCtx) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      osc.type = 'sine';
+      const now = audioCtx.currentTime;
+      osc.frequency.setValueAtTime(on ? 180 : 620, now);
+      osc.frequency.exponentialRampToValueAtTime(on ? 620 : 180, now + 0.6);
+
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.7);
+    } catch (e) {}
+  }
+
+  // =====================================================================
+  // ГОЛОС ДИКТОРА
+  // =====================================================================
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ru-RU';
+      u.rate = 0.92;
+      u.pitch = 0.78;
+      u.volume = 1.0;
+      const voices = window.speechSynthesis.getVoices();
+      for (let i = 0; i < voices.length; i++) {
+        if (voices[i].lang && voices[i].lang.indexOf('ru') === 0) {
+          u.voice = voices[i];
+          break;
+        }
+      }
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  // =====================================================================
+  // СОСТОЯНИЕ МИРА
+  // =====================================================================
+  let cityPowerOn = true;
+  let alarmActive = false;
+  let alarmTimer = 0;
+  let reactorPulseTimer = 0;
+  let cameraShake = 0;
+
+  const alarmLight = new THREE.PointLight(0xff2530, 0, 40);
+  alarmLight.position.set(0, 5, 0);
+  room.add(alarmLight);
+
+  const holoMenu = document.getElementById('holo-menu');
+  const visorOverlay = document.getElementById('visor-overlay');
+  const btnHolo = document.getElementById('btn-holo-table');
+  const btnVisor = document.getElementById('btn-visor');
+  const btnZoom = document.getElementById('btn-zoom');
+  const btnVisorExit = document.getElementById('btn-visor-exit');
+  const btnUiToggle = document.getElementById('btn-ui-toggle');
+
+  let menuOpen = false;
+  let visorActive = false;
+  let visorZoom = 1;
+  let preVisorState = null;
+
+  function closeHoloMenu() {
+    holoMenu.classList.add('hidden');
+    menuOpen = false;
+  }
+
+  btnHolo.addEventListener('click', function () {
+    ensureAudio();
+    if (visorActive) return;
+    if (!menuOpen) {
+      holoMenu.classList.remove('hidden');
+      menuOpen = true;
+      resetJoystick();
+    }
+  });
+
+  document.getElementById('holo-close').addEventListener('click', closeHoloMenu);
+
+  Array.prototype.forEach.call(document.querySelectorAll('#holo-menu [data-directive]'), function (btn) {
+    btn.addEventListener('click', function () {
+      ensureAudio();
+      const n = parseInt(btn.getAttribute('data-directive'), 10);
+      applyDirective(n);
+    });
+  });
+
+  function applyDirective(n) {
+    if (n === 1) {
+      cityPowerOn = false;
+      cityWindowsTarget = 0.12;
+      playPowerToggleSound(false);
+      speak('Внимание. В жилом секторе активирован протокол энергоблокады по приказу Администратора Земли.');
+    } else if (n === 2) {
+      cityPowerOn = true;
+      cityWindowsTarget = 0.9;
+      playPowerToggleSound(true);
+      speak('Подача энергии восстановлена. Штатный режим энергосети Сити семнадцать.');
+    } else if (n === 3) {
+      alarmActive = true;
+      alarmTimer = 0;
+      playAlarmSiren();
+      speak('Тревога периметра. Активирована проверка периметра. Всем постам быть готовыми.');
+    } else if (n === 4) {
+      reactorPulseTimer = 0.001;
+      cameraShake = 1.0;
+      playReactorPulseSound();
+      speak('Подтверждаю выброс энергии реактора Цитадели. Уровень мощности максимальный.');
+    }
+    closeHoloMenu();
+  }
+
+  btnVisor.addEventListener('click', function () {
+    ensureAudio();
+    if (visorActive) {
+      exitVisor();
+    } else {
+      enterVisor();
+    }
+  });
+
+  btnVisorExit.addEventListener('click', function () {
+    ensureAudio();
+    if (visorActive) exitVisor();
+  });
+
+  btnZoom.addEventListener('click', function () {
+    ensureAudio();
+    if (!visorActive) return;
+    visorZoom = (visorZoom === 1) ? 3 : (visorZoom === 3 ? 6 : 1);
+    camera.fov = 72 / visorZoom;
+    camera.updateProjectionMatrix();
+    document.getElementById('visor-zoom').textContent = 'x' + visorZoom;
+  });
+
+  function enterVisor() {
+    preVisorState = {
+      pos: player.position.clone(),
+      yaw: player.yaw,
+      pitch: player.pitch
+    };
+
+    player.position.set(VISOR_POS.x, PLAYER_EYE, VISOR_POS.z + 0.55);
+    player.yaw = 0;
+    player.pitch = -0.05;
+
+    visorActive = true;
+    visorZoom = 1;
+    camera.fov = 72;
+    camera.updateProjectionMatrix();
+
+    visorOverlay.classList.remove('hidden');
+    document.getElementById('visor-zoom').textContent = 'x1';
+    document.getElementById('visor-alt').textContent = '780 м';
+
+    btnHolo.style.display = 'none';
+    btnVisor.style.display = 'none';
+    btnZoom.style.display = 'block';
+    btnVisorExit.style.display = 'block';
+
+    document.body.classList.add('visor-mode');
+
+    resetJoystick();
+  }
+
+  function exitVisor() {
+    visorActive = false;
+    visorOverlay.classList.add('hidden');
+    btnZoom.style.display = 'none';
+    btnVisorExit.style.display = 'none';
+
+    if (preVisorState) {
+      player.position.copy(preVisorState.pos);
+      player.yaw = preVisorState.yaw;
+      player.pitch = preVisorState.pitch;
+      preVisorState = null;
+    }
+
+    camera.fov = 72;
+    camera.updateProjectionMatrix();
+
+    document.getElementById('visor-target').classList.add('hidden');
+    document.querySelector('.visor-reticle').classList.remove('active');
+
+    document.body.classList.remove('visor-mode');
+
+    btnHolo.style.display = 'none';
+    btnVisor.style.display = 'none';
+  }
+
+  btnUiToggle.addEventListener('click', function () {
+    document.body.classList.toggle('ui-hidden');
+  });
+
+  // =====================================================================
+  // ПРОКСИМИТИ
+  // =====================================================================
+  function updateProximity() {
+    if (visorActive) return;
+
+    const dxT = player.position.x - TABLE_POS.x;
+    const dzT = player.position.z - TABLE_POS.z;
+    const distT = Math.sqrt(dxT * dxT + dzT * dzT);
+
+    const dxV = player.position.x - VISOR_POS.x;
+    const dzV = player.position.z - VISOR_POS.z;
+    const distV = Math.sqrt(dxV * dxV + dzV * dzV);
+
+    btnHolo.style.display = (!menuOpen && distT < INTERACT_DIST) ? 'block' : 'none';
+    btnVisor.style.display = (distV < INTERACT_DIST) ? 'block' : 'none';
+  }
+
+  // =====================================================================
+  // ОБНОВЛЕНИЕ ГОРОДА / ДИРЕКТИВ
+  // =====================================================================
+  function updateCity(dt, t) {
+    if (cityWindowsMat) {
+      const cur = cityWindowsMat.opacity;
+      cityWindowsMat.opacity += (cityWindowsTarget - cur) * Math.min(1, dt * 2.5);
+    }
+
+    // Маячки
+    for (let i = 0; i < beaconLights.length; i++) {
+      const b = beaconLights[i];
+      const pulse = Math.sin(t * 2.2 + b.userData.phase);
+      b.material.opacity = 0.45 + pulse * 0.55;
+    }
+
+    // Огни на магистралях
+    for (let i = 0; i < highwayLights.length; i++) {
+      const l = highwayLights[i];
+      const axis = l.userData.axis;
+      const speed = l.userData.speed * l.userData.dir;
+      if (axis === 'x') {
+        l.position.x += speed * dt;
+        if (l.position.x > 900) l.position.x = -900;
+        if (l.position.x < -900) l.position.x = 900;
+      } else {
+        l.position.z += speed * dt;
+        if (l.position.z > 900) l.position.z = -900;
+        if (l.position.z < -900) l.position.z = 900;
+      }
     }
   }
 
-  function playBeep() {
-    if (!audioCtx) return;
-    try {
-      const now = audioCtx.currentTime;
+  function updateAlarm(dt) {
+    if (!alarmActive) {
+      alarmLight.intensity += (0 - alarmLight.intensity) * Math.min(1, dt * 4);
+      return;
+    }
+    alarmTimer += dt;
 
-      const play = (freq, when, dur) => {
-        const osc = audioCtx.createOscillator();
-        osc.type = 'square';
-        osc.frequency.value = freq;
-        const g = audioCtx.createGain();
-        g.gain.setValueAtTime(0.0001, now + when);
-        g.gain.linearRampToValueAtTime(0.10, now + when + 0.02);
-        g.gain.linearRampToValueAtTime(0.0001, now + when + dur);
-        osc.connect(g);
-        g.connect(audioCtx.destination);
-        osc.start(now + when);
-        osc.stop(now + when + dur + 0.05);
-      };
+    const phase = alarmTimer * 3.2;
+    const intensity = (Math.sin(phase) * 0.5 + 0.5);
+    alarmLight.intensity = intensity * 3.5;
 
-      play(660, 0, 0.14);
-      play(880, 0.20, 0.14);
-    } catch (e) {}
+    if ((alarmTimer * 2) % 1 < 0.5) {
+      alarmLight.color.setHex(0xff2030);
+    } else {
+      alarmLight.color.setHex(0x3060ff);
+    }
+
+    cameraShake = Math.max(cameraShake, intensity * 0.25);
+
+    if (alarmTimer > 6.5) {
+      alarmActive = false;
+      alarmLight.intensity = 0;
+    }
   }
 
-  function announce(text) {
-    playBeep();
+  function updateReactor(dt) {
+    if (reactorPulseTimer > 0) {
+      reactorPulseTimer += dt;
+      const p = Math.max(0, 1 - reactorPulseTimer / 3.5);
+      reactorBeamMat.opacity = 0.85 + p * 0.15;
+      reactorCoreMat.opacity = 1.0;
+      portalBeamMat.opacity = 0.55 + p * 0.45;
+      portalCoreMat.opacity = 0.9 + p * 0.1;
 
-    if (!('speechSynthesis' in window)) return;
+      roomLightCenter.intensity = 0.85 + p * 2.0;
+      wellLight.intensity = 1.8 + p * 4.0;
+      cameraShake = Math.max(cameraShake, p * 0.35);
 
-    const speak = () => {
-      try {
-        speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'ru-RU';
-        utter.pitch = 0.75;
-        utter.rate = 0.88;
-        utter.volume = 0.85;
-
-        const voices = speechSynthesis.getVoices();
-        const ru = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ru'));
-        if (ru) utter.voice = ru;
-
-        setTimeout(() => {
-          try { speechSynthesis.speak(utter); } catch (e) {}
-        }, 380);
-      } catch (e) {}
-    };
-
-    try {
-      if (speechSynthesis.getVoices().length === 0) {
-        speechSynthesis.onvoiceschanged = () => {
-          speechSynthesis.onvoiceschanged = null;
-          speak();
-        };
-        setTimeout(speak, 600);
-      } else {
-        speak();
+      if (reactorPulseTimer > 3.5) {
+        reactorPulseTimer = 0;
+        roomLightCenter.intensity = 0.85;
+        wellLight.intensity = 1.8;
       }
-    } catch (e) {}
+    } else {
+      reactorBeamMat.opacity = 0.85;
+      portalBeamMat.opacity = 0.55;
+    }
   }
 
-  // ============================================================
-  // СТАРТ
-  // ============================================================
-  const startBtn = document.getElementById('start-btn');
-  const startScreen = document.getElementById('start-screen');
-
-  if (startBtn) {
-    startBtn.addEventListener('click', () => {
-      if (started) return;
-      started = true;
-      if (startScreen) startScreen.classList.add('hidden');
-      initAudio();
-      setTimeout(() => {
-        announce(ANNOUNCEMENTS[0]);
-      }, 500);
-    });
+  function updateCameraShake(dt) {
+    if (cameraShake > 0.001) {
+      cameraShake *= Math.pow(0.05, dt);
+      if (cameraShake < 0.001) cameraShake = 0;
+      camera.position.x += (Math.random() - 0.5) * cameraShake * 0.4;
+      camera.position.y += (Math.random() - 0.5) * cameraShake * 0.4;
+      camera.position.z += (Math.random() - 0.5) * cameraShake * 0.4;
+    }
   }
 
-  // ============================================================
-  // МОЛНИИ
-  // ============================================================
-  function triggerLightning() {
-    if (lightningActive) return;
-    lightningActive = true;
+  function updateHolo(dt) {
+    for (let i = 0; i < holoRings.length; i++) {
+      holoRings[i].group.rotation.y += holoRings[i].speed * dt;
+    }
+    if (holoCitadelMesh) {
+      holoCitadelMesh.rotation.y += dt * 0.25;
+    }
+    if (holoSectorsGroup) {
+      holoSectorsGroup.rotation.y -= dt * 0.15;
+    }
+  }
 
-    const base = moonLight.intensity;
+  function updateDust(dt, t) {
+    if (!dustPoints) return;
+    const pos = dustPoints.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let y = pos.getY(i) + dt * 0.12 * Math.sin(t * 0.5 + i);
+      let x = pos.getX(i) + dt * 0.04 * Math.cos(t * 0.7 + i * 0.3);
+      if (y > ROOM_H) y = 0;
+      if (y < 0) y = ROOM_H;
+      pos.setY(i, y);
+      pos.setX(i, x);
+    }
+    pos.needsUpdate = true;
+  }
 
-    moonLight.intensity = 4.5;
-    if (lightningTimeout) clearTimeout(lightningTimeout);
-    lightningTimeout = setTimeout(() => {
-      moonLight.intensity = base;
-      setTimeout(() => {
-        moonLight.intensity = 3.0;
-        setTimeout(() => {
-          moonLight.intensity = base;
-          lightningActive = false;
-        }, 60);
-      }, 110);
-    }, 80);
+  function updateLightning(dt) {
+    if (!lightningLight) return;
+    lightningTimer -= dt;
+    if (lightningTimer <= 0) {
+      lightningTimer = 5 + Math.random() * 9;
+      lightningFlash = 1;
+      lightningLight.position.set(
+        (Math.random() - 0.5) * 1600,
+        -480 + Math.random() * 220,
+        -400 + Math.random() * 800
+      );
+    }
+    if (lightningFlash > 0) {
+      lightningFlash -= dt * 4;
+      if (lightningFlash < 0) lightningFlash = 0;
+      lightningLight.intensity = lightningFlash * 6;
+    } else {
+      lightningLight.intensity = 0;
+    }
+  }
 
-    // Подсветка облаков
-    cloudLayers.forEach((c, i) => {
-      if (Math.random() < 0.5) {
-        const old = c.material.opacity;
-        c.material.opacity = 1.0;
-        setTimeout(() => { c.material.opacity = old; }, 180);
+  function updateTargets(dt) {
+    const speedMul = alarmActive ? 2.2 : 1.0;
+
+    for (let i = 0; i < transports.length; i++) {
+      const t = transports[i];
+      const d = t.userData;
+      d.angle += d.angularSpeed * speedMul * dt;
+      const x = d.center.x + Math.cos(d.angle) * d.radius;
+      const z = d.center.z + Math.sin(d.angle) * d.radius;
+      t.position.set(x, d.center.y + Math.sin(d.angle * 3) * 2, z);
+      t.rotation.y = d.angle + Math.PI / 2;
+    }
+
+    for (let i = 0; i < trains.length; i++) {
+      const t = trains[i];
+      const d = t.userData;
+      d.angle += d.angularSpeed * speedMul * dt;
+      const x = d.center.x + Math.cos(d.angle) * d.radius;
+      const z = d.center.z + Math.sin(d.angle) * d.radius;
+      t.position.set(x, d.center.y, z);
+      t.rotation.y = d.angle + Math.PI / 2;
+    }
+
+    for (let i = 0; i < leviathans.length; i++) {
+      const l = leviathans[i];
+      const d = l.userData;
+      d.angle += d.angularSpeed * speedMul * dt;
+      const x = d.center.x + Math.cos(d.angle) * d.radius;
+      const z = d.center.z + Math.sin(d.angle) * d.radius;
+      l.position.set(x, d.center.y + Math.sin(d.angle * 2) * 8, z);
+      l.rotation.y = d.angle;
+    }
+  }
+
+  // =====================================================================
+  // ВИЗОР: НАВЕДЕНИЕ НА ЦЕЛЬ
+  // =====================================================================
+  const visorTargetDiv = document.getElementById('visor-target');
+  const visorReticle = document.querySelector('.visor-reticle');
+  const visorCountDiv = document.getElementById('visor-count');
+  const _projVec = new THREE.Vector3();
+
+  function updateVisorDetection() {
+    if (!visorActive) return;
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    const minDim = Math.min(w, h);
+    const reticleRadius = minDim * 0.20;
+
+    const all = [];
+    for (let i = 0; i < transports.length; i++) all.push(transports[i]);
+    for (let i = 0; i < trains.length; i++) all.push(trains[i]);
+    for (let i = 0; i < leviathans.length; i++) all.push(leviathans[i]);
+
+    let best = null;
+    let bestDist = reticleRadius;
+    let visibleCount = 0;
+
+    for (let i = 0; i < all.length; i++) {
+      const obj = all[i];
+      _projVec.copy(obj.position).project(camera);
+
+      if (_projVec.z > 1 || _projVec.z < -1) continue;
+
+      const sx = (_projVec.x + 1) * 0.5 * w;
+      const sy = (1 - _projVec.y) * 0.5 * h;
+
+      if (sx < -100 || sx > w + 100 || sy < -100 || sy > h + 100) continue;
+
+      const dx = sx - cx;
+      const dy = sy - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < reticleRadius * 2.2) visibleCount++;
+
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = obj;
       }
-    });
+    }
+
+    visorCountDiv.textContent = String(visibleCount);
+
+    if (best) {
+      visorTargetDiv.textContent = best.userData.label;
+      visorTargetDiv.classList.remove('hidden');
+      visorReticle.classList.add('active');
+    } else {
+      visorTargetDiv.classList.add('hidden');
+      visorReticle.classList.remove('active');
+    }
   }
 
-  // ============================================================
+  // =====================================================================
+  // АНИМАЦИОННЫЙ ЦИКЛ
+  // =====================================================================
+  let lastTime = 0;
+
+  function animate(t) {
+    requestAnimationFrame(animate);
+
+    const now = t / 1000;
+    let dt = now - lastTime;
+    if (dt > 0.1) dt = 0.1;
+    if (dt < 0.0001) dt = 0.0001;
+    lastTime = now;
+
+    updatePlayer(dt);
+    updateCameraShake(dt);
+    updateCity(dt, now);
+    updateAlarm(dt);
+    updateReactor(dt);
+    updateHolo(dt);
+    updateDust(dt, now);
+    updateLightning(dt);
+    updateTargets(dt);
+    updateProximity();
+    updateVisorDetection();
+
+    if (visorEyepieceMat) {
+      visorEyepieceMat.opacity = 0.75 + Math.sin(now * 4) * 0.2;
+    }
+
+    const pulse = 1 + Math.sin(now * 1.6) * 0.12;
+    reactorBeamMat.color.setRGB(0.25 * pulse, 0.75 * pulse, 1.0);
+    portalBeamMat.color.setRGB(0.45 * pulse, 0.82 * pulse, 1.0);
+
+    composer.render();
+  }
+
+  // =====================================================================
   // RESIZE
-  // ============================================================
+  // =====================================================================
   function onResize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    if (composer) composer.setSize(w, h);
+    composer.setSize(w, h);
+    bloomPass.setSize(Math.min(w, 1024), Math.min(h, 1024));
   }
   window.addEventListener('resize', onResize);
-  window.addEventListener('orientationchange', () => {
-    setTimeout(onResize, 150);
-  });
 
-  // ============================================================
-  // ГЛАВНЫЙ ЦИКЛ
-  // ============================================================
-  const forwardVec = new THREE.Vector3();
+  // =====================================================================
+  // ИНИЦИАЛИЗАЦИЯ
+  // =====================================================================
+  initJoystick();
 
-  function animate() {
-    requestAnimationFrame(animate);
+  camera.position.set(player.position.x, PLAYER_EYE, player.position.z);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
 
-    const dt = Math.min(clock.getDelta(), 0.05);
-    const elapsed = clock.elapsedTime;
-
-    // --- Лифт ---
-    if (elevatorActive && platform) {
-      const t = Math.min((elapsed - elevatorStartTime) / CONFIG.elevatorDuration, 1);
-      const eased = easeInOut(t);
-      const target = CONFIG.levels[currentLevel].y;
-      platform.position.y = elevatorStartY + (target - elevatorStartY) * eased;
-      if (t >= 1) elevatorActive = false;
-    }
-
-    // --- Сглаживание камеры ---
-    player.yaw += (cameraTargetYaw - player.yaw) * 0.16;
-    player.pitch += (cameraTargetPitch - player.pitch) * 0.16;
-
-    // --- Движение игрока ---
-    if (joystickVector.x !== 0 || joystickVector.y !== 0) {
-      const fwd = -joystickVector.y;
-      const strafe = joystickVector.x;
-
-      const sinY = Math.sin(player.yaw);
-      const cosY = Math.cos(player.yaw);
-
-      const moveX = (cosY * strafe - sinY * fwd) * CONFIG.playerSpeed * dt;
-      const moveZ = (-sinY * strafe - cosY * fwd) * CONFIG.playerSpeed * dt;
-
-      player.x += moveX;
-      player.z += moveZ;
-
-      player.x = clamp(player.x, -CONFIG.platformHalfW, CONFIG.platformHalfW);
-      player.z = clamp(player.z, -CONFIG.platformHalfD, CONFIG.platformHalfD);
-    }
-
-    // --- Камера ---
-    const py = platform ? platform.position.y : CONFIG.levels[1].y;
-    camera.position.set(player.x, py + CONFIG.eyeHeight, player.z);
-    camera.rotation.y = player.yaw;
-    camera.rotation.x = player.pitch;
-
-    // --- Прожектор ---
-    if (spotlight && spotlightOn) {
-      const cp = Math.cos(player.pitch);
-      forwardVec.set(
-        -Math.sin(player.yaw) * cp,
-        Math.sin(player.pitch),
-        -Math.cos(player.yaw) * cp
-      );
-      spotlight.target.position.set(
-        spotlight.position.x + forwardVec.x * 500,
-        spotlight.position.y + forwardVec.y * 500,
-        spotlight.position.z + forwardVec.z * 500
-      );
-      spotlight.target.updateMatrixWorld();
-
-      if (beamHolder) {
-        beamHolder.rotation.y = player.yaw;
-        beamHolder.rotation.x = player.pitch;
-      }
-    }
-
-    // --- Бронеплиты ---
-    if (armoredPlates.length) {
-      for (let i = 0; i < armoredPlates.length; i++) {
-        const p = armoredPlates[i];
-        const phase = elapsed * 0.28 + p.userData.phase;
-        const offset = Math.sin(phase) * p.userData.range;
-        p.position.x = p.userData.baseX + p.userData.side * offset;
-      }
-    }
-
-    // --- Реактор ---
-    if (reactorCore && reactorHalo && coreLight) {
-      const pulse = 0.85 + Math.sin(elapsed * 2.4) * 0.15;
-      reactorCore.material.opacity = pulse;
-      const scale = 1 + Math.sin(elapsed * 2.4) * 0.06;
-      reactorCore.scale.setScalar(scale);
-      reactorHalo.rotation.z = elapsed * 0.25;
-      coreLight.intensity = 4.5 + Math.sin(elapsed * 2.4) * 1.6;
-    }
-
-    // --- Поезда ---
-    for (let i = 0; i < trains.length; i++) {
-      const t = trains[i];
-      t.position.x += t.userData.speed * dt;
-      if (t.position.x > 460) t.position.x = -460;
-    }
-
-    // --- Транспорты ---
-    for (let i = 0; i < transports.length; i++) {
-      const t = transports[i];
-      const o = t.userData.orbit;
-      if (!o) continue;
-      const a = elapsed * o.speed + o.phase;
-      t.position.x = Math.cos(a) * o.radius;
-      t.position.z = Math.sin(a) * o.radius;
-      t.position.y = o.height + Math.sin(a * 2.3) * 4;
-      t.rotation.y = -a + Math.PI / 2;
-      t.rotation.z = Math.sin(a * 2.3) * 0.08;
-    }
-
-    // --- Облака ---
-    for (let i = 0; i < cloudLayers.length; i++) {
-      const c = cloudLayers[i];
-      c.position.x += Math.sin(elapsed * 0.04 + c.userData.phase) * 0.015;
-      c.position.y = c.userData.baseY + Math.sin(elapsed * 0.15 + c.userData.phase) * 3;
-    }
-
-    // --- Левиафаны ---
-    for (let i = 0; i < leviathans.length; i++) {
-      const l = leviathans[i];
-      l.position.x += l.userData.speed * dt;
-      l.position.y += Math.sin(elapsed * 0.3 + l.userData.phase) * 0.1;
-      if (l.position.x > 1400) l.position.x = -1400;
-    }
-
-    // --- Звёзды (медленное вращение) ---
-    if (stars) {
-      stars.rotation.y = elapsed * 0.004;
-    }
-
-    // --- Молнии ---
-    lightningTimer += dt;
-    if (lightningTimer > nextLightning) {
-      triggerLightning();
-      lightningTimer = 0;
-      nextLightning = 8 + Math.random() * 12;
-    }
-
-    // --- Голос диктора ---
-    if (audioCtx && elapsed > nextAnnouncement) {
-      const phrase = ANNOUNCEMENTS[Math.floor(Math.random() * ANNOUNCEMENTS.length)];
-      announce(phrase);
-      nextAnnouncement = elapsed + 25 + Math.random() * 10;
-    }
-
-    // --- Ветер громче на высоте ---
-    if (windGain && audioCtx && platform) {
-      const alt = platform.position.y;
-      const target = 0.015 + Math.min(0.16, alt / 5000);
-      try {
-        windGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.3);
-      } catch (e) {}
-    }
-
-    // --- Рендер ---
-    if (composer) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
-    }
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = function () {
+      window.speechSynthesis.getVoices();
+    };
   }
 
-  // ============================================================
-  // СТАРТ ЦИКЛА
-  // ============================================================
-  animate();
+  document.addEventListener('touchstart', ensureAudio, { passive: true });
+  document.addEventListener('mousedown', ensureAudio, { passive: true });
+
+  requestAnimationFrame(function (t) {
+    lastTime = t / 1000;
+    requestAnimationFrame(animate);
+  });
+
+  setTimeout(function () {
+    if (audioReady) {
+      speak('Пост смотрителя Цитадели активен. Администратор Земли на связи.');
+    }
+  }, 2500);
 
 })();
