@@ -3,81 +3,717 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05070a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#000000">
-<title>ЦИТАДЕЛЬ</title>
-<link rel="stylesheet" href="style.css">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ</title>
+<script>
+(function () {
+  try {
+    var SIZE = 512;
+
+    /* ===== Рисуем иконку Цитадели на скрытом canvas ===== */
+    var cv = document.createElement('canvas');
+    cv.width = cv.height = SIZE;
+    var ctx = cv.getContext('2d');
+
+    /* Фон — глубокий космос */
+    var bg = ctx.createRadialGradient(
+      SIZE * 0.5, SIZE * 0.32, SIZE * 0.04,
+      SIZE * 0.5, SIZE * 0.55, SIZE * 0.78
+    );
+    bg.addColorStop(0.0, '#0e2040');
+    bg.addColorStop(0.55, '#050b18');
+    bg.addColorStop(1.0, '#010206');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+
+    /* Звёзды */
+    for (var i = 0; i < 90; i++) {
+      var sx = Math.random() * SIZE;
+      var sy = Math.random() * SIZE * 0.65;
+      var sr = Math.random() * 1.6 + 0.25;
+      var sa = 0.35 + Math.random() * 0.55;
+      ctx.fillStyle = 'rgba(180, 215, 255, ' + sa.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    /* Силуэт ночного города */
+    ctx.fillStyle = '#03060d';
+    var cityBase = SIZE * 0.90;
+    for (var b = 0; b < 18; b++) {
+      var bx = (b / 18) * SIZE;
+      var bw = SIZE / 18 + 2;
+      var bh = 28 + Math.random() * 82;
+      ctx.fillRect(bx, cityBase - bh, bw, bh);
+    }
+
+    /* Мягкое свечение позади Цитадели */
+    var halo = ctx.createRadialGradient(
+      SIZE * 0.5, SIZE * 0.55, 8,
+      SIZE * 0.5, SIZE * 0.55, SIZE * 0.55
+    );
+    halo.addColorStop(0.0, 'rgba(124, 200, 255, 0.28)');
+    halo.addColorStop(0.45, 'rgba(90, 150, 220, 0.10)');
+    halo.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+
+    /* Цитадель — трапециевидные секции */
+    var cx = SIZE * 0.5;
+    var bottomY = SIZE * 0.88;
+    var topY = SIZE * 0.20;
+    var bottomW = SIZE * 0.46;
+    var topW = SIZE * 0.11;
+
+    var sections = [
+      { y0: 0.00, y1: 0.30, w0: 0.46, w1: 0.34 },
+      { y0: 0.30, y1: 0.52, w0: 0.34, w1: 0.25 },
+      { y0: 0.52, y1: 0.72, w0: 0.25, w1: 0.17 },
+      { y0: 0.72, y1: 0.88, w0: 0.17, w1: 0.11 },
+      { y0: 0.88, y1: 1.00, w0: 0.11, w1: 0.06 }
+    ];
+
+    for (var s = 0; s < sections.length; s++) {
+      var sec = sections[s];
+      var yTop = bottomY - (bottomY - topY) * sec.y1;
+      var yBot = bottomY - (bottomY - topY) * sec.y0;
+      var wTop = SIZE * sec.w1;
+      var wBot = SIZE * sec.w0;
+
+      var grad = ctx.createLinearGradient(0, yTop, 0, yBot);
+      grad.addColorStop(0.0, '#1e4068');
+      grad.addColorStop(0.5, '#122a48');
+      grad.addColorStop(1.0, '#081a30');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(cx - wBot / 2, yBot);
+      ctx.lineTo(cx - wTop / 2, yTop);
+      ctx.lineTo(cx + wTop / 2, yTop);
+      ctx.lineTo(cx + wBot / 2, yBot);
+      ctx.closePath();
+      ctx.fill();
+
+      /* Голубая светящаяся кромка секции */
+      if (s < sections.length - 1) {
+        ctx.strokeStyle = 'rgba(124, 200, 255, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - wTop / 2, yTop);
+        ctx.lineTo(cx + wTop / 2, yTop);
+        ctx.stroke();
+      }
+    }
+
+    /* Ребристые горизонтальные панели на Цитадели */
+    ctx.strokeStyle = 'rgba(124, 200, 255, 0.20)';
+    ctx.lineWidth = 1;
+    for (var ln = 1; ln < 14; ln++) {
+      var ly = topY + (bottomY - topY) * (ln / 14);
+      var tt = (bottomY - ly) / (bottomY - topY);
+      var lw = SIZE * (0.11 + (0.46 - 0.11) * tt);
+      ctx.beginPath();
+      ctx.moveTo(cx - lw / 2 + 3, ly);
+      ctx.lineTo(cx + lw / 2 - 3, ly);
+      ctx.stroke();
+    }
+
+    /* Вертикальные рёбра */
+    ctx.strokeStyle = 'rgba(124, 200, 255, 0.12)';
+    ctx.lineWidth = 1;
+    for (var vb = -2; vb <= 2; vb++) {
+      if (vb === 0) continue;
+      var off = vb * SIZE * 0.025;
+      ctx.beginPath();
+      ctx.moveTo(cx + off * 0.3, topY);
+      ctx.lineTo(cx + off * 1.6, bottomY);
+      ctx.stroke();
+    }
+
+    /* Яркое реакторное ядро */
+    var coreY = SIZE * 0.48;
+    var coreGlow = ctx.createRadialGradient(cx, coreY, 2, cx, coreY, SIZE * 0.14);
+    coreGlow.addColorStop(0.0, 'rgba(200, 240, 255, 1.0)');
+    coreGlow.addColorStop(0.35, 'rgba(124, 200, 255, 0.72)');
+    coreGlow.addColorStop(1.0, 'rgba(60, 130, 210, 0)');
+    ctx.fillStyle = coreGlow;
+    ctx.beginPath();
+    ctx.arc(cx, coreY, SIZE * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(230, 248, 255, 0.95)';
+    ctx.beginPath();
+    ctx.arc(cx, coreY, SIZE * 0.022, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* Луч портала из вершины в небо */
+    var beam = ctx.createLinearGradient(cx, topY, cx, 0);
+    beam.addColorStop(0.0, 'rgba(160, 220, 255, 0.95)');
+    beam.addColorStop(0.4, 'rgba(124, 200, 255, 0.55)');
+    beam.addColorStop(1.0, 'rgba(124, 200, 255, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, topY);
+    ctx.lineTo(cx - 16, 0);
+    ctx.lineTo(cx + 16, 0);
+    ctx.lineTo(cx + 7, topY);
+    ctx.closePath();
+    ctx.fill();
+
+    /* Верхняя точка портала */
+    var tipGlow = ctx.createRadialGradient(cx, topY, 0, cx, topY, SIZE * 0.09);
+    tipGlow.addColorStop(0.0, 'rgba(230, 248, 255, 1.0)');
+    tipGlow.addColorStop(0.4, 'rgba(124, 200, 255, 0.85)');
+    tipGlow.addColorStop(1.0, 'rgba(124, 200, 255, 0)');
+    ctx.fillStyle = tipGlow;
+    ctx.beginPath();
+    ctx.arc(cx, topY, SIZE * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, topY, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* Виньетка по краям */
+    var vig = ctx.createRadialGradient(cx, SIZE * 0.5, SIZE * 0.30, cx, SIZE * 0.5, SIZE * 0.72);
+    vig.addColorStop(0.0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1.0, 'rgba(0,0,0,0.62)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+
+    /* Тонкая рамка */
+    ctx.strokeStyle = 'rgba(124, 200, 255, 0.35)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, SIZE - 12, SIZE - 12);
+
+    /* ===== Готовим data URL иконки ===== */
+    var iconDataUrl = cv.toDataURL('image/png');
+
+    /* ===== Собираем manifest в памяти ===== */
+    var manifest = {
+      name: 'Цитадель — Пост Смотрителя',
+      short_name: 'Цитадель',
+      description: 'Атмосферная 3D-прогулка по ночному мегаполису и Цитадели.',
+      start_url: '.',
+      scope: '.',
+      display: 'fullscreen',
+      orientation: 'any',
+      background_color: '#05070a',
+      theme_color: '#05070a',
+      icons: [
+        {
+          src: iconDataUrl,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any'
+        },
+        {
+          src: iconDataUrl,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable'
+        },
+        {
+          src: iconDataUrl,
+          sizes: '192x192',
+          type: 'image/png'
+        }
+      ]
+    };
+
+    var manifestBlob = new Blob(
+      [JSON.stringify(manifest)],
+      { type: 'application/manifest+json' }
+    );
+    var manifestUrl = URL.createObjectURL(manifestBlob);
+
+    /* ===== Подставляем manifest ===== */
+    var existing = document.querySelector('link[rel="manifest"]');
+    if (existing) existing.parentNode.removeChild(existing);
+
+    var linkManifest = document.createElement('link');
+    linkManifest.rel = 'manifest';
+    linkManifest.href = manifestUrl;
+    document.head.appendChild(linkManifest);
+
+    /* ===== Иконка для iOS / Android ===== */
+    var existingApple = document.querySelector('link[rel="apple-touch-icon"]');
+    if (existingApple) existingApple.parentNode.removeChild(existingApple);
+
+    var linkApple = document.createElement('link');
+    linkApple.rel = 'apple-touch-icon';
+    linkApple.href = iconDataUrl;
+    document.head.appendChild(linkApple);
+
+    var linkApplePre = document.createElement('link');
+    linkApplePre.rel = 'apple-touch-icon-precomposed';
+    linkApplePre.href = iconDataUrl;
+    document.head.appendChild(linkApplePre);
+
+    /* ===== Обычный favicon ===== */
+    var existingIcon = document.querySelector('link[rel="icon"]');
+    if (existingIcon) existingIcon.parentNode.removeChild(existingIcon);
+
+    var linkIcon = document.createElement('link');
+    linkIcon.rel = 'icon';
+    linkIcon.type = 'image/png';
+    linkIcon.href = iconDataUrl;
+    document.head.appendChild(linkIcon);
+  } catch (err) {
+    if (window.console && console.warn) {
+      console.warn('[Citadel] PWA manifest init failed:', err);
+    }
+  }
+})();
+</script>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #05070a;
+    color: #e6edf3;
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    overscroll-behavior: none;
+    position: fixed;
+  }
+
+  #game {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+    background: #05070a;
+  }
+
+  /* ===== Виньетка ===== */
+  .vignette {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0) 38%,
+      rgba(0, 0, 0, 0.32) 72%,
+      rgba(0, 0, 0, 0.78) 100%
+    );
+    transition: opacity 0.35s ease;
+  }
+
+  /* ===== Кнопка скрытия интерфейса ===== */
+  .ui-toggle-btn {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+    z-index: 60;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(10, 14, 20, 0.55);
+    border: 1px solid rgba(120, 180, 255, 0.28);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: #9cc4ff;
+    transition: transform 0.15s ease, background 0.2s ease, opacity 0.25s ease;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(180, 220, 255, 0.12);
+    padding: 0;
+    font-family: inherit;
+  }
+  .ui-toggle-btn:active {
+    transform: scale(0.9);
+    background: rgba(10, 14, 20, 0.85);
+  }
+  .ui-toggle-btn svg {
+    width: 24px;
+    height: 24px;
+    display: block;
+  }
+
+  /* ===== Скрытие UI ===== */
+  body.ui-hidden .joystick-zone,
+  body.ui-hidden .look-zone,
+  body.ui-hidden .action-btn,
+  body.ui-hidden .vignette,
+  body.ui-hidden #btn-elevator,
+  body.ui-hidden #btn-spotlight {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* ===== Джойстик ===== */
+  .joystick-zone {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    z-index: 40;
+    width: 44%;
+    height: 55%;
+    touch-action: none;
+    pointer-events: auto;
+    transition: opacity 0.3s ease;
+  }
+
+  .joystick {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 132px;
+    height: 132px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle at center,
+      rgba(90, 140, 220, 0.08) 0%,
+      rgba(40, 70, 120, 0.16) 62%,
+      rgba(15, 30, 60, 0.12) 100%
+    );
+    border: 1.5px solid rgba(130, 190, 255, 0.26);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    box-shadow:
+      0 0 26px rgba(60, 120, 220, 0.14),
+      inset 0 0 26px rgba(80, 150, 255, 0.08);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  }
+
+  .joystick-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 58px;
+    height: 58px;
+    margin-left: -29px;
+    margin-top: -29px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle at 35% 35%,
+      rgba(170, 215, 255, 0.9) 0%,
+      rgba(90, 150, 220, 0.72) 55%,
+      rgba(40, 80, 150, 0.62) 100%
+    );
+    border: 1.5px solid rgba(190, 225, 255, 0.55);
+    box-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.5),
+      inset 0 2px 6px rgba(255, 255, 255, 0.28);
+    will-change: transform;
+    transition: transform 0.06s linear;
+    pointer-events: none;
+  }
+
+  /* ===== Зона обзора ===== */
+  .look-zone {
+    position: fixed;
+    right: 0;
+    top: 0;
+    z-index: 35;
+    width: 56%;
+    height: 100%;
+    touch-action: none;
+    pointer-events: auto;
+    transition: opacity 0.3s ease;
+    background: transparent;
+  }
+
+  /* ===== Кнопки действий ===== */
+  .action-btn {
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right));
+    z-index: 45;
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle at 35% 30%,
+      rgba(40, 70, 120, 0.55) 0%,
+      rgba(15, 25, 45, 0.72) 100%
+    );
+    border: 1.5px solid rgba(130, 190, 255, 0.35);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow:
+      0 4px 20px rgba(0, 0, 0, 0.45),
+      inset 0 2px 10px rgba(100, 170, 255, 0.14);
+    color: #cfe4ff;
+    cursor: pointer;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease, opacity 0.3s ease;
+    padding: 6px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .action-btn:active {
+    transform: scale(0.93);
+  }
+  .action-btn.active {
+    border-color: rgba(160, 220, 255, 0.85);
+    box-shadow:
+      0 0 28px rgba(90, 170, 255, 0.55),
+      inset 0 0 18px rgba(120, 190, 255, 0.25);
+    background: radial-gradient(
+      circle at 35% 30%,
+      rgba(70, 120, 200, 0.75) 0%,
+      rgba(25, 45, 85, 0.86) 100%
+    );
+  }
+
+  .action-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-align: center;
+    line-height: 1.22;
+    text-transform: uppercase;
+    color: #dbeaff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+    pointer-events: none;
+  }
+
+  #btn-elevator {
+    bottom: calc(138px + env(safe-area-inset-bottom));
+  }
+  #btn-spotlight {
+    bottom: calc(22px + env(safe-area-inset-bottom));
+  }
+
+  /* ===== Стартовый экран ===== */
+  .start-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(5, 8, 14, 0.32) 0%,
+      rgba(5, 8, 14, 0.72) 60%,
+      rgba(3, 5, 9, 0.94) 100%
+    );
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    transition: opacity 0.6s ease, visibility 0.6s ease;
+    text-align: center;
+    padding: 24px;
+    padding-top: max(24px, env(safe-area-inset-top));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .start-screen.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .start-title {
+    font-size: clamp(38px, 11vw, 76px);
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    color: #e8f1ff;
+    margin-bottom: 14px;
+    animation: titleGlow 4s ease-in-out infinite alternate;
+    line-height: 1.05;
+  }
+
+  @keyframes titleGlow {
+    from {
+      text-shadow:
+        0 0 30px rgba(90, 160, 255, 0.45),
+        0 0 80px rgba(50, 110, 220, 0.25),
+        0 4px 12px rgba(0, 0, 0, 0.8);
+    }
+    to {
+      text-shadow:
+        0 0 45px rgba(120, 190, 255, 0.72),
+        0 0 110px rgba(70, 140, 255, 0.5),
+        0 4px 12px rgba(0, 0, 0, 0.8);
+    }
+  }
+
+  .start-subtitle {
+    font-size: clamp(11px, 3.2vw, 17px);
+    font-weight: 500;
+    letter-spacing: 0.44em;
+    color: #8fb2e0;
+    text-transform: uppercase;
+    margin-bottom: 54px;
+    text-shadow: 0 0 14px rgba(90, 150, 240, 0.4);
+    padding-left: 0.44em;
+  }
+
+  .start-btn {
+    padding: 17px 62px;
+    font-size: clamp(15px, 4vw, 19px);
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    color: #eaf3ff;
+    font-family: inherit;
+    background: linear-gradient(
+      135deg,
+      rgba(45, 85, 150, 0.5) 0%,
+      rgba(20, 40, 80, 0.65) 100%
+    );
+    border: 1.5px solid rgba(130, 190, 255, 0.55);
+    border-radius: 8px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow:
+      0 0 30px rgba(70, 140, 240, 0.28),
+      inset 0 1px 0 rgba(180, 220, 255, 0.25);
+    transition: transform 0.2s ease, box-shadow 0.25s ease, background 0.25s ease, border-color 0.25s ease;
+    text-transform: uppercase;
+    padding-left: calc(62px + 0.28em);
+  }
+
+  .start-btn:active {
+    transform: scale(0.96);
+    box-shadow:
+      0 0 42px rgba(90, 170, 255, 0.52),
+      inset 0 1px 0 rgba(200, 230, 255, 0.42);
+  }
+
+  .start-btn:hover {
+    background: linear-gradient(
+      135deg,
+      rgba(60, 105, 180, 0.66) 0%,
+      rgba(30, 55, 105, 0.82) 100%
+    );
+    border-color: rgba(160, 215, 255, 0.85);
+  }
+
+  /* ===== Горизонтальная ориентация ===== */
+  @media (orientation: landscape) {
+    .joystick {
+      width: 112px;
+      height: 112px;
+    }
+    .joystick-knob {
+      width: 50px;
+      height: 50px;
+      margin-left: -25px;
+      margin-top: -25px;
+    }
+    .action-btn {
+      width: 84px;
+      height: 84px;
+    }
+    #btn-elevator {
+      bottom: calc(120px + env(safe-area-inset-bottom));
+    }
+    #btn-spotlight {
+      bottom: calc(22px + env(safe-area-inset-bottom));
+    }
+    .action-label {
+      font-size: 10px;
+    }
+    .start-subtitle {
+      margin-bottom: 38px;
+    }
+  }
+
+  /* ===== Низкие экраны ===== */
+  @media (max-height: 500px) {
+    .start-title {
+      font-size: clamp(30px, 9vw, 54px);
+      margin-bottom: 10px;
+    }
+    .start-subtitle {
+      margin-bottom: 30px;
+    }
+    .start-btn {
+      padding: 13px 48px;
+    }
+  }
+
+  /* ===== Очень узкие экраны (портрет на небольших телефонах) ===== */
+  @media (max-width: 380px) {
+    .action-btn {
+      width: 88px;
+      height: 88px;
+    }
+    #btn-elevator {
+      bottom: calc(124px + env(safe-area-inset-bottom));
+    }
+    #btn-spotlight {
+      bottom: calc(20px + env(safe-area-inset-bottom));
+    }
+    .action-label {
+      font-size: 10px;
+    }
+  }
+</style>
 </head>
 <body>
 
-<canvas id="game"></canvas>
-<div class="vignette"></div>
+  <canvas id="game"></canvas>
 
-<!-- Кнопка скрытия интерфейса («Без интерфейса») -->
-<button id="btn-ui-toggle" class="ui-toggle-btn" aria-label="Скрыть интерфейс">
-  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/>
-    <circle cx="12" cy="12" r="3"/>
-  </svg>
-</button>
+  <div class="vignette"></div>
 
-<!-- ============ СЕНСОРНОЕ УПРАВЛЕНИЕ ============ -->
-<div id="controls" class="controls">
+  <button id="btn-ui-toggle" class="ui-toggle-btn" aria-label="Скрыть интерфейс">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+  </button>
 
-  <!-- Левая половина — зона виртуального джойстика -->
-  <div id="joystick-zone" class="joystick-zone" aria-label="Зона движения">
+  <div id="joystick-zone" class="joystick-zone">
     <div id="joystick" class="joystick">
       <div id="joystick-knob" class="joystick-knob"></div>
     </div>
   </div>
 
-  <!-- Правая половина — зона обзора -->
-  <div id="look-zone" class="look-zone" aria-label="Зона обзора">
-    <div class="look-hint">ОБЗОР</div>
+  <div id="look-zone" class="look-zone"></div>
+
+  <button id="btn-elevator" class="action-btn">
+    <span id="elevator-label" class="action-label">ЯРУС: МОСТ</span>
+  </button>
+
+  <button id="btn-spotlight" class="action-btn active">
+    <span class="action-label">ПРОЖЕКТОР</span>
+  </button>
+
+  <div class="start-screen" id="start-screen">
+    <h1 class="start-title">ЦИТАДЕЛЬ</h1>
+    <p class="start-subtitle">ПОСТ СМОТРИТЕЛЯ</p>
+    <button class="start-btn" id="start-btn">ВОЙТИ</button>
   </div>
 
-  <!-- Правая нижняя — действие -->
-  <div class="action-zone">
-    <button id="btn-spotlight" class="action-btn flashlight active" aria-label="Прожектор">
-      <span class="action-label">ПРОЖЕКТОР</span>
-    </button>
-  </div>
-
-</div>
-
-<!-- ============ СТАРТОВЫЙ ЭКРАН ============ -->
-<div id="start-screen" class="overlay start-screen">
-  <div class="overlay-content">
-    <h1 class="title">ЦИТАДЕЛЬ</h1>
-    <p class="subtitle">ПОСТ СМОТРИТЕЛЯ</p>
-    <button id="btn-play" class="cta-btn">ВОЙТИ</button>
-  </div>
-</div>
-
-<!-- ============ ЭКРАН ФИНАЛА ============ -->
-<div id="end-screen" class="overlay end-screen hidden">
-  <div class="overlay-content">
-    <h1 id="end-title" class="title">ТЫ ПОГИБ</h1>
-    <p id="end-subtitle" class="subtitle">ОНИ ТЕБЯ ЗАМЕТИЛИ</p>
-    <p id="end-stats" class="hint"></p>
-    <button id="btn-restart" class="cta-btn">ЗАНОВО</button>
-  </div>
-</div>
-
-<!-- ============ THREE.JS + POSTPROCESSING + GAME ============ -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-
-<!-- Пост-обработка (порядок важен: шейдеры → пассы → композер → bloom) -->
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/Pass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-
-<script src="game.js"></script>
-
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/Pass.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+  <script src="game.js"></script>
 </body>
 </html>
