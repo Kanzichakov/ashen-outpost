@@ -2,160 +2,51 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Великая Олимпиада — PvP 1×1</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Арена Инея</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app">
-
-  <!-- ЭКРАН МЕНЮ -->
-  <div id="menu-screen">
-    <header id="menu-header">
-      <div class="title-wrap">
-        <h1>Великая Олимпиада</h1>
-        <div class="subtitle">PvP 1×1 · High Five</div>
-      </div>
-      <div class="header-right">
-        <div class="points-badge" title="Очки Олимпиады">
-          <span class="points-icon">⚔</span>
-          <span id="points-value">18</span>
-        </div>
-        <button id="settings-btn" class="icon-btn" title="Настройки звука">⚙</button>
-      </div>
+<main id="app">
+  <section id="menu" class="screen">
+    <header class="badge">
+      <div><small id="rank">Новичок</small><b id="points">18</b><small>очков турнира</small></div>
+      <button id="btnSound" class="btn icon" aria-label="Звук">🔊</button>
     </header>
+    <div class="hero">
+      <canvas id="heroCanvas" width="300" height="300"></canvas>
+      <button id="btnClass" class="btn wide"></button>
+      <button id="btnArena" class="btn wide ghost"></button>
+    </div>
+    <button id="btnQueue" class="btn primary">⚔️ РЕГИСТРАЦИЯ В БОЙ</button>
+  </section>
 
-    <div id="settings-panel" class="panel hidden">
-      <div class="settings-row">
-        <label>🎵 Музыка</label>
-        <input type="range" id="music-slider" min="0" max="100" value="50">
-        <span id="music-value">50%</span>
-      </div>
-      <div class="settings-row">
-        <label>🔊 Эффекты</label>
-        <input type="range" id="sfx-slider" min="0" max="100" value="70">
-        <span id="sfx-value">70%</span>
+  <section id="battle" class="screen hidden">
+    <header id="hud">
+      <div class="side" id="hudP"></div>
+      <div id="timer">03:00</div>
+      <div class="side right" id="hudE"></div>
+    </header>
+    <div id="field">
+      <canvas id="arena"></canvas>
+      <div id="count" class="hidden"></div>
+      <div id="manager" class="panel hidden">
+        <div class="row between"><b>Менеджер турнира</b><span id="prepTime">15</span></div>
+        <small id="buffTitle"></small>
+        <div id="buffs" class="grid4"></div>
+        <small id="amuTitle"></small>
+        <div id="amulets" class="grid4"></div>
+        <button id="btnReady" class="btn primary small">Готов</button>
       </div>
     </div>
+    <footer id="controls">
+      <div id="joyZone"><div id="joy"><i></i></div></div>
+      <div id="pad"></div>
+    </footer>
+  </section>
 
-    <section class="menu-section">
-      <h2>Выбор класса</h2>
-      <div id="class-grid"></div>
-    </section>
-
-    <section class="menu-section">
-      <div id="class-preview" class="preview-card">
-        <div class="preview-header">
-          <div class="preview-name" id="preview-name">—</div>
-          <div class="preview-role" id="preview-role">—</div>
-        </div>
-        <div class="preview-stats" id="preview-stats"></div>
-        <div class="preview-desc" id="preview-desc"></div>
-        <div class="preview-skills" id="preview-skills"></div>
-      </div>
-    </section>
-
-    <section class="menu-section">
-      <h2>Противник</h2>
-      <div id="opponent-selector" class="chip-row"></div>
-    </section>
-
-    <section class="menu-section">
-      <h2>Арена</h2>
-      <div id="arena-selector" class="chip-row"></div>
-    </section>
-
-    <div class="start-wrap">
-      <button id="start-btn" class="primary-btn">⚔ Начать бой</button>
-    </div>
-  </div>
-
-  <!-- ЭКРАН БОЯ -->
-  <div id="battle-screen" class="hidden">
-    <div id="enemy-panel" class="fighter-panel enemy">
-      <div class="fp-top">
-        <div class="fp-name" id="enemy-name">—</div>
-        <div class="fp-role" id="enemy-role">—</div>
-      </div>
-      <div class="bar-row">
-        <div class="bar-label">CP</div>
-        <div class="bar cp"><div class="bar-fill" id="enemy-cp-fill"></div><span class="bar-text" id="enemy-cp-text">0/0</span></div>
-      </div>
-      <div class="bar-row">
-        <div class="bar-label">HP</div>
-        <div class="bar hp"><div class="bar-fill" id="enemy-hp-fill"></div><span class="bar-text" id="enemy-hp-text">0/0</span></div>
-      </div>
-      <div class="buff-row" id="enemy-buffs"></div>
-    </div>
-
-    <div id="arena-wrap">
-      <canvas id="arena-canvas" width="400" height="400"></canvas>
-      <div id="arena-name" class="arena-name"></div>
-    </div>
-
-    <div id="player-panel" class="fighter-panel player">
-      <div class="fp-top">
-        <div class="fp-name" id="player-name">—</div>
-        <div class="fp-role" id="player-role">—</div>
-      </div>
-      <div class="bar-row">
-        <div class="bar-label">CP</div>
-        <div class="bar cp"><div class="bar-fill" id="player-cp-fill"></div><span class="bar-text" id="player-cp-text">0/0</span></div>
-      </div>
-      <div class="bar-row">
-        <div class="bar-label">HP</div>
-        <div class="bar hp"><div class="bar-fill" id="player-hp-fill"></div><span class="bar-text" id="player-hp-text">0/0</span></div>
-      </div>
-      <div class="bar-row">
-        <div class="bar-label">MP</div>
-        <div class="bar mp"><div class="bar-fill" id="player-mp-fill"></div><span class="bar-text" id="player-mp-text">0/0</span></div>
-      </div>
-      <div class="buff-row" id="player-buffs"></div>
-    </div>
-
-    <div id="action-bar">
-      <button class="skill-btn" data-skill="0">
-        <span class="skill-name">Умение 1</span>
-        <span class="skill-cd"></span>
-        <span class="skill-mp"></span>
-      </button>
-      <button class="skill-btn" data-skill="1">
-        <span class="skill-name">Умение 2</span>
-        <span class="skill-cd"></span>
-        <span class="skill-mp"></span>
-      </button>
-      <button class="skill-btn" data-skill="2">
-        <span class="skill-name">Умение 3</span>
-        <span class="skill-cd"></span>
-        <span class="skill-mp"></span>
-      </button>
-      <button class="skill-btn" data-skill="3">
-        <span class="skill-name">Умение 4</span>
-        <span class="skill-cd"></span>
-        <span class="skill-mp"></span>
-      </button>
-    </div>
-
-    <div id="utility-bar">
-      <button id="hide-btn" class="utility-btn">🛡 Укрытие</button>
-      <button id="cp-potion-btn" class="utility-btn potion">🧪 CP ×<span id="cp-potion-count">5</span></button>
-      <button id="hp-potion-btn" class="utility-btn potion">🧪 HP ×<span id="hp-potion-count">5</span></button>
-    </div>
-
-    <div id="log-panel"></div>
-  </div>
-
-  <!-- ЭКРАН РЕЗУЛЬТАТА -->
-  <div id="result-screen" class="hidden">
-    <div id="result-card">
-      <div id="result-title">Победа!</div>
-      <div id="result-points">+3 очка Олимпиады</div>
-      <div id="result-stats"></div>
-      <button id="result-btn" class="primary-btn">Новый бой</button>
-    </div>
-  </div>
-
-</div>
+  <div id="modal" class="overlay hidden"><div class="panel sheet" id="sheet"></div></div>
+</main>
 <script src="game.js"></script>
 </body>
 </html>
