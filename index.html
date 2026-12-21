@@ -1,248 +1,161 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#ff2233">
-  <title>ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ</title>
-  <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Великая Олимпиада — PvP 1×1</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="app">
 
-  <canvas id="game-canvas"></canvas>
-
-  <!-- Верхний HUD: статус -->
-  <div id="hud-status" class="hud-panel">
-    <div class="hud-status-dot"></div>
-    <div class="hud-status-text">
-      <div class="hud-status-label">СТАТУС СИСТЕМЫ</div>
-      <div class="hud-status-value">НОРМА</div>
-    </div>
-  </div>
-
-  <!-- Кнопка-глаз -->
-  <button id="btn-ui-toggle" aria-label="Скрыть интерфейс">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-      <circle cx="12" cy="12" r="3"/>
-    </svg>
-  </button>
-
-  <!-- Сенсорное управление: джойстик слева -->
-  <div id="joystick-zone">
-    <div id="joystick-knob"></div>
-  </div>
-
-  <!-- Сенсорное управление: зона обзора справа -->
-  <div id="look-zone"></div>
-
-  <!-- Кнопки действий (появляются контекстно) -->
-  <div class="action-buttons">
-    <button id="btn-holo-table" class="action-btn">ТАКТИЧЕСКИЙ СТОЛ</button>
-    <button id="btn-visor" class="action-btn">ПАНОРАМНЫЙ ВИЗОР</button>
-    <button id="btn-elevator" class="action-btn">ЛИФТ ЦИТАДЕЛИ</button>
-  </div>
-
-  <!-- Меню директив -->
-  <div id="holo-menu">
-    <h2 class="menu-title">ДИРЕКТИВЫ АДМИНИСТРАТОРА ЗЕМЛИ</h2>
-    <div class="menu-buttons">
-      <button class="menu-btn" data-directive="standart">СТАНДАРТНЫЙ ПРОТОКОЛ</button>
-      <button class="menu-btn" data-directive="blockade">БЛОКАДА СИТИ 17</button>
-      <button class="menu-btn" data-directive="alarm">БОЕВАЯ ТРЕВОГА</button>
-      <button class="menu-btn" data-directive="pulse">ИМПУЛЬС ЦИТАДЕЛИ</button>
-    </div>
-    <button id="btn-holo-close" class="menu-close">ЗАКРЫТЬ</button>
-  </div>
-
-  <!-- Меню лифта -->
-  <div id="elevator-menu">
-    <h2 class="menu-title">ЛИФТ ЦИТАДЕЛИ // ВЫБОР ЯРУСА</h2>
-    <div class="menu-buttons">
-      <button class="menu-btn" data-tier="top">ВЕРШИНА: РЕЗИДЕНЦИЯ (780 м)</button>
-      <button class="menu-btn" data-tier="mid">СРЕДНИЙ ЯРУС: МОСТИК (240 м)</button>
-      <button class="menu-btn" data-tier="low">ОСНОВАНИЕ: ДОЗОРНЫЙ ПОСТ (35 м)</button>
-    </div>
-    <button id="btn-elevator-close" class="menu-close">ЗАКРЫТЬ</button>
-  </div>
-
-  <!-- Оверлей Панорамного Визора -->
-  <div id="visor-overlay">
-    <div class="visor-grid"></div>
-    <div class="visor-crosshair"></div>
-    <div id="visor-targets"></div>
-    <div class="visor-telemetry">
-      <div class="telemetry-item">
-        <span class="telemetry-label">ВЫСОТА</span>
-        <span class="telemetry-value"><span id="visor-alt">0</span> м</span>
+  <!-- ЭКРАН МЕНЮ -->
+  <div id="menu-screen">
+    <header id="menu-header">
+      <div class="title-wrap">
+        <h1>Великая Олимпиада</h1>
+        <div class="subtitle">PvP 1×1 · High Five</div>
       </div>
-      <div class="telemetry-item">
-        <span class="telemetry-label">КРАТНОСТЬ</span>
-        <span class="telemetry-value" id="visor-zoom-display">x1</span>
+      <div class="header-right">
+        <div class="points-badge" title="Очки Олимпиады">
+          <span class="points-icon">⚔</span>
+          <span id="points-value">18</span>
+        </div>
+        <button id="settings-btn" class="icon-btn" title="Настройки звука">⚙</button>
+      </div>
+    </header>
+
+    <div id="settings-panel" class="panel hidden">
+      <div class="settings-row">
+        <label>🎵 Музыка</label>
+        <input type="range" id="music-slider" min="0" max="100" value="50">
+        <span id="music-value">50%</span>
+      </div>
+      <div class="settings-row">
+        <label>🔊 Эффекты</label>
+        <input type="range" id="sfx-slider" min="0" max="100" value="70">
+        <span id="sfx-value">70%</span>
       </div>
     </div>
-    <button id="btn-zoom">КРАТНОСТЬ</button>
-    <button id="btn-visor-exit">ВЫЙТИ ИЗ ВИЗОРА</button>
+
+    <section class="menu-section">
+      <h2>Выбор класса</h2>
+      <div id="class-grid"></div>
+    </section>
+
+    <section class="menu-section">
+      <div id="class-preview" class="preview-card">
+        <div class="preview-header">
+          <div class="preview-name" id="preview-name">—</div>
+          <div class="preview-role" id="preview-role">—</div>
+        </div>
+        <div class="preview-stats" id="preview-stats"></div>
+        <div class="preview-desc" id="preview-desc"></div>
+        <div class="preview-skills" id="preview-skills"></div>
+      </div>
+    </section>
+
+    <section class="menu-section">
+      <h2>Противник</h2>
+      <div id="opponent-selector" class="chip-row"></div>
+    </section>
+
+    <section class="menu-section">
+      <h2>Арена</h2>
+      <div id="arena-selector" class="chip-row"></div>
+    </section>
+
+    <div class="start-wrap">
+      <button id="start-btn" class="primary-btn">⚔ Начать бой</button>
+    </div>
   </div>
 
-  <!-- Three.js r128 -->
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+  <!-- ЭКРАН БОЯ -->
+  <div id="battle-screen" class="hidden">
+    <div id="enemy-panel" class="fighter-panel enemy">
+      <div class="fp-top">
+        <div class="fp-name" id="enemy-name">—</div>
+        <div class="fp-role" id="enemy-role">—</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">CP</div>
+        <div class="bar cp"><div class="bar-fill" id="enemy-cp-fill"></div><span class="bar-text" id="enemy-cp-text">0/0</span></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">HP</div>
+        <div class="bar hp"><div class="bar-fill" id="enemy-hp-fill"></div><span class="bar-text" id="enemy-hp-text">0/0</span></div>
+      </div>
+      <div class="buff-row" id="enemy-buffs"></div>
+    </div>
 
-  <!-- Генерация иконки Цитадели (PNG 512×512) и manifest.json в памяти -->
-  <script>
-    (function generateCitadelIconAndManifest() {
-      var canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 512;
-      var ctx = canvas.getContext('2d');
+    <div id="arena-wrap">
+      <canvas id="arena-canvas" width="400" height="400"></canvas>
+      <div id="arena-name" class="arena-name"></div>
+    </div>
 
-      // Фон: тёмное небо с красным свечением
-      var bg = ctx.createRadialGradient(256, 60, 20, 256, 60, 500);
-      bg.addColorStop(0, '#5a0a12');
-      bg.addColorStop(0.35, '#22040a');
-      bg.addColorStop(1, '#030305');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 512, 512);
+    <div id="player-panel" class="fighter-panel player">
+      <div class="fp-top">
+        <div class="fp-name" id="player-name">—</div>
+        <div class="fp-role" id="player-role">—</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">CP</div>
+        <div class="bar cp"><div class="bar-fill" id="player-cp-fill"></div><span class="bar-text" id="player-cp-text">0/0</span></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">HP</div>
+        <div class="bar hp"><div class="bar-fill" id="player-hp-fill"></div><span class="bar-text" id="player-hp-text">0/0</span></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">MP</div>
+        <div class="bar mp"><div class="bar-fill" id="player-mp-fill"></div><span class="bar-text" id="player-mp-text">0/0</span></div>
+      </div>
+      <div class="buff-row" id="player-buffs"></div>
+    </div>
 
-      // Силуэт города у основания
-      ctx.fillStyle = '#08080e';
-      ctx.beginPath();
-      ctx.moveTo(0, 512);
-      for (var x = 0; x <= 512; x += 12) {
-        var h = 410 + Math.sin(x * 0.05) * 14 + Math.cos(x * 0.13) * 9;
-        ctx.lineTo(x, h);
-      }
-      ctx.lineTo(512, 512);
-      ctx.closePath();
-      ctx.fill();
+    <div id="action-bar">
+      <button class="skill-btn" data-skill="0">
+        <span class="skill-name">Умение 1</span>
+        <span class="skill-cd"></span>
+        <span class="skill-mp"></span>
+      </button>
+      <button class="skill-btn" data-skill="1">
+        <span class="skill-name">Умение 2</span>
+        <span class="skill-cd"></span>
+        <span class="skill-mp"></span>
+      </button>
+      <button class="skill-btn" data-skill="2">
+        <span class="skill-name">Умение 3</span>
+        <span class="skill-cd"></span>
+        <span class="skill-mp"></span>
+      </button>
+      <button class="skill-btn" data-skill="3">
+        <span class="skill-name">Умение 4</span>
+        <span class="skill-cd"></span>
+        <span class="skill-mp"></span>
+      </button>
+    </div>
 
-      // Основной корпус Цитадели (трапеция)
-      ctx.fillStyle = '#0a0a14';
-      ctx.beginPath();
-      ctx.moveTo(168, 512);
-      ctx.lineTo(222, 168);
-      ctx.lineTo(256, 66);
-      ctx.lineTo(290, 168);
-      ctx.lineTo(344, 512);
-      ctx.closePath();
-      ctx.fill();
+    <div id="utility-bar">
+      <button id="hide-btn" class="utility-btn">🛡 Укрытие</button>
+      <button id="cp-potion-btn" class="utility-btn potion">🧪 CP ×<span id="cp-potion-count">5</span></button>
+      <button id="hp-potion-btn" class="utility-btn potion">🧪 HP ×<span id="hp-potion-count">5</span></button>
+    </div>
 
-      // Внутренний контур
-      ctx.fillStyle = '#141420';
-      ctx.beginPath();
-      ctx.moveTo(228, 512);
-      ctx.lineTo(246, 172);
-      ctx.lineTo(256, 118);
-      ctx.lineTo(266, 172);
-      ctx.lineTo(284, 512);
-      ctx.closePath();
-      ctx.fill();
+    <div id="log-panel"></div>
+  </div>
 
-      // Красные светящиеся полосы-окна
-      ctx.fillStyle = '#ff2233';
-      ctx.shadowColor = '#ff3040';
-      ctx.shadowBlur = 14;
-      for (var i = 0; i < 14; i++) {
-        var y = 196 + i * 22;
-        var ratio = (y - 196) / (512 - 196);
-        var w = 12 + ratio * 28;
-        ctx.fillRect(256 - w, y, w * 2, 3);
-      }
-      ctx.shadowBlur = 0;
+  <!-- ЭКРАН РЕЗУЛЬТАТА -->
+  <div id="result-screen" class="hidden">
+    <div id="result-card">
+      <div id="result-title">Победа!</div>
+      <div id="result-points">+3 очка Олимпиады</div>
+      <div id="result-stats"></div>
+      <button id="result-btn" class="primary-btn">Новый бой</button>
+    </div>
+  </div>
 
-      // Вертикальная ось
-      ctx.strokeStyle = 'rgba(255, 60, 80, 0.55)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(256, 66);
-      ctx.lineTo(256, 512);
-      ctx.stroke();
-
-      // Шпиль с красным свечением
-      ctx.fillStyle = '#ff3040';
-      ctx.shadowColor = '#ff5060';
-      ctx.shadowBlur = 30;
-      ctx.beginPath();
-      ctx.moveTo(256, 34);
-      ctx.lineTo(266, 78);
-      ctx.lineTo(246, 78);
-      ctx.closePath();
-      ctx.fill();
-      ctx.shadowBlur = 0;
-
-      // Яркое ядро шпиля
-      ctx.fillStyle = '#ffe6e6';
-      ctx.beginPath();
-      ctx.arc(256, 50, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Надпись CITY 17
-      ctx.fillStyle = 'rgba(255, 70, 90, 0.9)';
-      ctx.font = 'bold 32px "Courier New", monospace';
-      ctx.textAlign = 'center';
-      ctx.shadowColor = '#ff3040';
-      ctx.shadowBlur = 8;
-      ctx.fillText('CITY 17', 256, 484);
-      ctx.shadowBlur = 0;
-
-      // Тонкая рамка
-      ctx.strokeStyle = 'rgba(255, 60, 80, 0.35)';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(8, 8, 496, 496);
-
-      // PNG data URL
-      var iconUrl = canvas.toDataURL('image/png');
-
-      // manifest.json в памяти (Blob)
-      var manifest = {
-        name: 'ЦИТАДЕЛЬ — ПОСТ СМОТРИТЕЛЯ',
-        short_name: 'ЦИТАДЕЛЬ',
-        description: 'Резиденция Администратора Земли в Сити 17',
-        start_url: './index.html',
-        scope: './',
-        display: 'fullscreen',
-        orientation: 'any',
-        background_color: '#000000',
-        theme_color: '#ff2233',
-        lang: 'ru',
-        icons: [
-          { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
-        ]
-      };
-
-      var manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-      var manifestUrl = URL.createObjectURL(manifestBlob);
-
-      var manifestLink = document.createElement('link');
-      manifestLink.rel = 'manifest';
-      manifestLink.href = manifestUrl;
-      document.head.appendChild(manifestLink);
-
-      // Favicon + Apple touch icon
-      var fav = document.createElement('link');
-      fav.rel = 'icon';
-      fav.type = 'image/png';
-      fav.href = iconUrl;
-      document.head.appendChild(fav);
-
-      var apple = document.createElement('link');
-      apple.rel = 'apple-touch-icon';
-      apple.href = iconUrl;
-      document.head.appendChild(apple);
-    })();
-  </script>
-
-  <!-- Логика игры -->
-  <script src="game.js"></script>
+</div>
+<script src="game.js"></script>
 </body>
 </html>
