@@ -374,6 +374,11 @@ function burst(x, y, color, n, speed) {
   }
 }
 function ring(x, y, r, color) { M.rings.push({ x, y, r, color, t: .4 }); }
+/* тряска камеры: только картинка, на бой не влияет; слабый толчок не перебивает сильный */
+function shake(amp, dur) {
+  const q = M.shake, d = dur || .22;
+  if (!q || q.t <= 0 || amp >= q.amp * q.t / q.dur) M.shake = { amp, t: d, dur: d };
+}
 
 /* ============ УРОН И ЭФФЕКТЫ ============ */
 /* сзади: угол между взглядом цели и направлением на атакующего больше 90° */
@@ -405,6 +410,9 @@ function damage(src, tgt, amount, opt) {
   float(tgt, d, rear ? '#ffd34d' : crit ? '#ffb347' : (opt.mag ? '#a9d8ff' : '#fff'), rear || crit ? 19 : 13);
   tgt.st = tgt.st.filter(e => e.k !== 'sleep');
   tgt.flash = .12;
+  if (crit || rear) shake(rear ? 5 : 3.5);
+  /* отдача спрайта: куда и насколько сильно отбросить */
+  tgt.hurt = .2; tgt.hurtA = Math.atan2(tgt.y - src.y, tgt.x - src.x);
   const vamp = val(src, 'vamp');
   if (vamp && !opt.pure) src.hp = Math.min(src.maxHp, src.hp + d * vamp * (opt.mag ? .5 : 1));
   if (tgt.cast && !opt.pure && Math.random() < clamp(d / 3200, .03, .3) * (has(tgt, 'mind') ? .6 : 1)) {
@@ -468,6 +476,7 @@ function resolve(f, i) {
   const s = f.cls.skills[i], t = foeOf(f);
   if (f.mp < s.mp) return;
   f.mp -= s.mp; f.cds[i] = s.cd; f.flash = .2; f.swing = .25;
+  f.strike = !['heal', 'buff', 'pet', 'wp', 'back'].includes(s.t);
   f.face = Math.atan2(t.y - f.y, t.x - f.x);
   const atk = (s.mag ? f.b.matk : f.b.patk) * (1 + val(f, 'atk')) * 1.25; /* 1.25 — кристалл заряда */
   if (!['heal', 'buff', 'pet', 'wp'].includes(s.t)) charge(f, !!s.mag);
@@ -487,6 +496,7 @@ function resolve(f, i) {
       p.hp = p.maxHp; float(p, p.name + ' призван', '#8ff0a0');
     } else { p.hp = Math.min(p.maxHp, p.hp + p.maxHp * s.pow); float(p, p.name + ' +', '#8ff0a0'); } ring(p.x, p.y, 24, '#8ff0a0'); Sound.play('heal');
   } else if (s.t === 'aoe') {
+    shake(6, .3);
     ring(f.x, f.y, s.r, s.mag ? '#8fd8ff' : '#ffd28a'); burst(f.x, f.y, f.cls.color, 24, 160);
     if (dist(f, t) <= s.r + R && los(f, t)) { if (s.pow) damage(f, t, atk * s.pow, s); control(f, t, s.st); }
     if (t.pet && t.pet.hp > 0 && dist(f, t.pet) <= s.r) t.pet.hp -= atk * Math.max(s.pow, .5);
@@ -496,6 +506,7 @@ function resolve(f, i) {
     for (let n = 0; n < 18; n++) moveBy(f, Math.cos(a) * 6, Math.sin(a) * 6);
     burst(f.x, f.y, '#cfe8ff', 14); Sound.play('bow');
   } else if (s.t === 'dash') {
+    shake(4.5);
     const a = Math.atan2(t.y - f.y, t.x - f.x), list = solids();
     const base = s.behind ? t.face + Math.PI : a;
     for (const off of [0, .5, -.5, Math.PI / 2, -Math.PI / 2, Math.PI]) {
@@ -523,12 +534,25 @@ function resolve(f, i) {
       }
       Sound.play(s.pow ? 'hit' : 'control');
     };
-    if (ranged) { shoot(f, t, s.mag ? f.cls.color : '#ffe2b0', s.mag ? 5 : 3, effect); Sound.play(s.mag ? 'magic' : 'bow'); }
+    if (ranged) { shoot(f, t, s.mag ? f.cls.color : '#ffe2b0', s.mag ? 5 : 3, effect, fxKind(f.cls, s)); Sound.play(s.mag ? 'magic' : 'bow'); }
     else effect();
   }
 }
-function shoot(f, t, color, size, onHit) {
-  M.shots.push({ x: f.x, y: f.y, tgt: t, color, size, onHit });
+/* вид снаряда — только для отрисовки */
+function fxKind(cls, s) {
+  if (s && !s.mag) return 'arrow';
+  const n = s ? s.n : '';
+  if (/Молни|Паралич|Гроз/.test(n)) return 'bolt';
+  if (/Огн|огонь|Горен|Клеймо огня/.test(n)) return 'fire';
+  if (/Лед|льда|Мороз|стужи/.test(n)) return 'ice';
+  if (/Волна|Водян|Колыбель|Трясина/.test(n)) return 'water';
+  if (/свет|Глас|зари|Кара|Дрожь/.test(n)) return 'holy';
+  if (/тьмы|мрака|тени|Тён|Паутин|жизни|страх|ночь|Могиль|Страшил|Оковы кары/.test(n)) return 'dark';
+  return { pyre: 'fire', imp: 'fire', arbiter: 'fire', rime: 'ice', storm: 'bolt', element: 'water', tide: 'water',
+    healer: 'holy', oracle: 'holy', dawn: 'holy', chief: 'ice' }[cls.id] || 'dark';
+}
+function shoot(f, t, color, size, onHit, kind) {
+  M.shots.push({ x: f.x, y: f.y, tgt: t, color, size, onHit, kind: kind || 'arrow' });
 }
 function usePotion(f, k) {
   const p = f.pots[k];
@@ -559,11 +583,11 @@ function goTo(f, target, dt) {
 function basicAttack(f, t) {
   const magic = f.cls.role === 'mage' || f.cls.role === 'summ';
   f.atkT = f.b.ai / (1 + val(f, 'aspd'));
-  f.swing = .22; f.face = Math.atan2(t.y - f.y, t.x - f.x); f.flash = .1;
+  f.swing = .22; f.strike = true; f.face = Math.atan2(t.y - f.y, t.x - f.x); f.flash = .1;
   charge(f, magic);
   const atk = (magic ? f.b.matk * .55 : f.b.patk) * (1 + val(f, 'atk')) * 1.25;
   const hit = () => { damage(f, t, atk, { mag: magic }); Sound.play('hit'); };
-  if (f.range > 70) { shoot(f, t, magic ? f.cls.color : '#f4e6c4', magic ? 4 : 2.5, hit); Sound.play(magic ? 'magic' : 'bow'); }
+  if (f.range > 70) { shoot(f, t, magic ? f.cls.color : '#f4e6c4', magic ? 4 : 2.5, hit, magic ? fxKind(f.cls) : 'arrow'); Sound.play(magic ? 'magic' : 'bow'); }
   else hit();
 }
 function updateFighter(f, dt) {
@@ -765,7 +789,10 @@ function step(dt) {
     if (dist(s, s.tgt) <= v + 8) { s.done = true; s.onHit(); continue; }
     s.x += Math.cos(a) * v; s.y += Math.sin(a) * v;
     if (collides(s.x, s.y, 1, solids())) { s.done = true; burst(s.x, s.y, '#b8c4d4', 8); }
-    M.parts.push({ x: s.x, y: s.y, vx: 0, vy: 0, t: .18, color: s.color });
+    /* искры и осколки за снарядом */
+    if (s.kind === 'fire') M.parts.push({ x: s.x + rnd(-3, 3), y: s.y + rnd(-3, 3), vx: rnd(-30, 30), vy: rnd(-45, 5), t: rnd(.18, .34), color: Math.random() < .5 ? '#ffb14a' : '#ff6a2a' });
+    else if (s.kind === 'ice') M.parts.push({ x: s.x, y: s.y, vx: rnd(-20, 20), vy: rnd(-5, 25), t: .25, color: '#cdefff' });
+    else if (s.kind !== 'arrow') M.parts.push({ x: s.x + rnd(-4, 4), y: s.y + rnd(-4, 4), vx: 0, vy: 0, t: .16, color: s.color });
   }
   M.shots = M.shots.filter(s => !s.done);
   M.parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.t -= dt; });
@@ -773,6 +800,8 @@ function step(dt) {
   M.arcs.forEach(a => { a.t -= dt; }); M.arcs = M.arcs.filter(a => a.t > 0);
   const m = M.mark;
   if (m && (!M.p.moveTo || dist(M.p, m) < 8)) { m.t -= dt; if (m.t <= 0) M.mark = null; }
+  if (M.shake) M.shake.t -= dt;
+  for (const f of [M.p, M.e]) if (f.hurt > 0) f.hurt -= dt;
   M.rings.forEach(r => { r.t -= dt; }); M.rings = M.rings.filter(r => r.t > 0);
   M.floats.forEach(f => { f.y -= 24 * dt; f.t -= dt; }); M.floats = M.floats.filter(f => f.t > 0);
 }
@@ -819,6 +848,28 @@ function glowDot(c, x, y, r, color) {
   c.globalAlpha = a; circle(c, x, y, r, color);
 }
 
+/* смешивание двух hex-цветов */
+function mix(a, b, k) {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  const m = sh => Math.round((x >> sh & 255) * (1 - k) + (y >> sh & 255) * k);
+  return '#' + (1 << 24 | m(16) << 16 | m(8) << 8 | m(0)).toString(16).slice(1);
+}
+/* мягкое пятно света/тумана: рисуется один раз на цвет, дальше только drawImage */
+const SOFT = {};
+function soft(c, color, x, y, rx, ry, alpha, add) {
+  let sp = SOFT[color];
+  if (!sp) {
+    sp = SOFT[color] = document.createElement('canvas'); sp.width = sp.height = 64;
+    const g = sp.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, color + 'ff'); gr.addColorStop(.4, color + '88'); gr.addColorStop(1, color + '00');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  }
+  const a = c.globalAlpha, op = c.globalCompositeOperation;
+  c.globalAlpha = a * alpha; if (add) c.globalCompositeOperation = 'lighter';
+  c.drawImage(sp, x - rx, y - ry, rx * 2, ry * 2);
+  c.globalAlpha = a; c.globalCompositeOperation = op;
+}
+
 /* ---------- движение: только для анимации, бойцов не меняет ---------- */
 const ANIM = new WeakMap();
 function animOf(o, time) {
@@ -836,13 +887,98 @@ function animOf(o, time) {
   return a;
 }
 
+/* ---------- пользовательские картинки: нет файла — остаётся векторная графика ---------- */
+const ART = {};
+if (typeof Image !== 'undefined') {
+  ['arena'].concat(Object.keys(ROLES)).forEach(k => {
+    const img = new Image();
+    img.onerror = () => { delete ART[k]; };
+    ART[k] = { img };
+    img.src = k + '.png';
+  });
+}
+const artReady = k => !!ART[k] && ART[k].img.complete && ART[k].img.naturalWidth > 0;
+/* спрайт роли: один раз уменьшаем большую картинку и готовим белый и красный силуэты для вспышек */
+function spriteOf(role) {
+  if (!artReady(role)) return null;
+  const a = ART[role];
+  if (!a.body) {
+    const im = a.img, k = Math.min(1, 384 / im.naturalHeight, 384 / im.naturalWidth);
+    const make = tint => {
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, cv.width, cv.height);
+      if (tint) { g.globalCompositeOperation = 'source-in'; g.fillStyle = tint; g.fillRect(0, 0, cv.width, cv.height); }
+      return cv;
+    };
+    a.body = make(); a.white = make('#ffffff'); a.red = make('#ff3b30');
+  }
+  return a;
+}
+const SPRITE_H = 58, SPRITE_W = 66; /* размер бойца на арене, в игровых единицах */
+function drawSprite(c, sp, cv) {
+  const k = Math.min(SPRITE_H / sp.body.height, SPRITE_W / sp.body.width), w = sp.body.width * k, h = sp.body.height * k;
+  c.drawImage(cv || sp.body, -w / 2, -h, w, h);
+}
+const ease = t => t * t * (3 - 2 * t);
+/* замах назад -> резкий выпад -> возврат; p идёт от 0 до 1 */
+function lunge(p) {
+  if (p < .3) return -ease(p / .3);
+  if (p < .55) return -1 + 2.4 * ease((p - .3) / .25);
+  return 1.4 * (1 - ease((p - .55) / .45));
+}
+/* боец-картинка на арене; (x, y) — точка под ногами */
+function drawSpriteHero(c, sp, f, a, x, y, time) {
+  const seed = f.isP ? 0 : 2, color = f.cls.color, melee = f.range <= 70, m = a.move;
+  const br = Math.sin(time * 2.2 + seed) * (1 - m);
+  let dx = 0, dy = 0, lift = 0, rot = Math.sin(time * 1.1 + seed) * .018 * (1 - m);
+  let sx = 1 - br * .012, sy = 1 + br * .028;
+  /* бег: переваливание, подскоки, наклон вперёд */
+  const step = Math.sin(a.phase * .8);
+  rot += step * .12 * m + .08 * m;
+  lift += Math.abs(step) * 3.5 * m;
+  sy *= 1 + (Math.abs(step) - .5) * .06 * m;
+  /* удар */
+  const p = f.swing > 0 && f.strike ? 1 - Math.min(1, f.swing / .25) : -1;
+  if (p >= 0) {
+    const q = lunge(p), reach = melee ? 9 : 4;
+    dx += Math.cos(f.face) * reach * q; dy += Math.sin(f.face) * reach * q * .7;
+    rot += q * (melee ? .17 : .08);
+  }
+  /* чтение заклинания: парение */
+  if (f.cast) {
+    const k = clamp((f.cast.total - f.cast.t) * 5, 0, 1);
+    lift += k * (6 + Math.sin(time * 3.4) * 2);
+    soft(c, color, x, y - 30 - lift, 34, 44, k * (.45 + Math.sin(time * 6) * .1), true);
+  }
+  /* отдача и оглушение */
+  const hurt = clamp((f.hurt || 0) / .2, 0, 1);
+  if (hurt) { dx += Math.cos(f.hurtA) * 5 * hurt; dy += Math.sin(f.hurtA) * 3.5 * hurt; rot -= .09 * hurt; }
+  if (has(f, 'stun')) rot += Math.sin(time * 7) * .11;
+
+  soft(c, color, x + dx, y - 24 - lift, 25, 34, .22, true); /* подсветка цветом класса */
+  c.save(); c.translate(x + dx, y + dy - lift); c.scale(a.dir, 1); c.rotate(rot); c.scale(sx, sy);
+  drawSprite(c, sp);
+  const base = c.globalAlpha;
+  if (hurt) { c.globalAlpha = base * hurt * .65; drawSprite(c, sp, sp.red); }
+  else if (f.flash > 0) { c.globalAlpha = base * Math.min(.55, f.flash * 3); drawSprite(c, sp, sp.white); }
+  c.globalAlpha = base;
+  c.restore();
+  if (p >= .3) {
+    c.save(); c.translate(x + dx, y + dy - lift - 26); c.scale(a.dir, 1);
+    if (melee) { const u = (p - .3) / .7; trail(c, color, 31, -1.1, -1.1 + Math.min(1, u * 2.2) * 3.2, u); }
+    else soft(c, color, 17, 0, 11, 11, 1 - p, true);
+    c.restore();
+  }
+}
+
 /* ---------- оружие: начало координат в кисти, клинок смотрит вверх ---------- */
 function blade(c, len, w, color, edge) {
-  c.globalAlpha *= .35; line(c, 0, -5, 0, -len, edge, w + 4); c.globalAlpha /= .35;
-  poly(c, [-w / 2, -3, -w / 2, -len + 4, 0, -len - 2, w / 2, -len + 4, w / 2, -3], grad(c, -w / 2, 0, w / 2, 0, ['#f4fbff', color, '#6d7f99']), '#3a465a', .5);
-  line(c, -w / 6, -5, -w / 6, -len + 4, '#fff', .7);
-  line(c, -w - 1, -3, w + 1, -3, '#e3c579', 2.2);
-  line(c, 0, -2, 0, 4, '#5a3d28', 2.4); circle(c, 0, 5, 1.6, '#e3c579');
+  soft(c, edge, 0, -len * .55, w * 1.8, len * .7, .3, true);
+  poly(c, [-w / 2, -3, -w / 2, -len + 5, 0, -len - 2, w / 2, -len + 5, w / 2, -3], grad(c, -w / 2, 0, w / 2, 0, ['#e9f0f7', '#aab6c6', '#59677d']));
+  line(c, 0, -5, 0, -len + 4, '#ffffffaa', .5);
+  poly(c, [-w - 1.6, -2, -w, -4, w, -4, w + 1.6, -2, 0, -1.5], grad(c, -w, 0, w, 0, ['#e8d29a', '#8c6f38']));
+  line(c, 0, -1.5, 0, 4, '#3f2b1e', 2.2); circle(c, 0, 5, 1.5, '#b79a5c');
 }
 function drawWeapon(c, kind, cls, time, flash) {
   const metal = flash ? '#ffffff' : '#c4d6ec';
@@ -850,8 +986,8 @@ function drawWeapon(c, kind, cls, time, flash) {
   else if (kind === 'dagger') blade(c, 15, 3.6, metal, cls.id === 'wind' ? '#8fe8ff' : cls.id === 'peak' ? '#7dff8a' : cls.color);
   else if (kind === 'axe') {
     line(c, 0, 8, 0, -22, '#7a5a3a', 2.8);
-    poly(c, [0, -22, 11, -28, 13, -18, 9, -11, 0, -15], grad(c, 0, -20, 13, -20, ['#6d7f99', metal, '#fff']), '#333d4f', .8);
-    poly(c, [0, -21, -8, -25, -9, -15, 0, -16], '#8b9cb6', '#333d4f', .8);
+    poly(c, [0, -22, 11, -28, 13, -18, 9, -11, 0, -15], grad(c, 0, -20, 13, -20, ['#6d7f99', metal, '#fff']));
+    poly(c, [0, -21, -8, -25, -9, -15, 0, -16], '#8b9cb6');
     circle(c, 0, -19, 2, '#e3c579');
   } else if (kind === 'hammer') {
     line(c, 0, 8, 0, -20, '#7a5a3a', 3);
@@ -860,17 +996,17 @@ function drawWeapon(c, kind, cls, time, flash) {
     circle(c, 0, -22, 2.2, cls.color);
   } else if (kind === 'halberd' || kind === 'spear') {
     line(c, 0, 12, 0, -28, '#7a5a3a', 2.4);
-    poly(c, [0, -40, 3, -30, 0, -27, -3, -30], metal, '#333d4f', .7);
-    if (kind === 'halberd') { poly(c, [1, -30, 10, -32, 11, -22, 1, -24], metal, '#333d4f', .7); poly(c, [-1, -29, -7, -31, -1, -25], '#8b9cb6'); }
+    poly(c, [0, -40, 3, -30, 0, -27, -3, -30], metal);
+    if (kind === 'halberd') { poly(c, [1, -30, 10, -32, 11, -22, 1, -24], metal); poly(c, [-1, -29, -7, -31, -1, -25], '#8b9cb6'); }
     line(c, 0, -27, -4, -20, cls.color, 1.8);
   } else if (kind === 'staff') {
     line(c, 0, 14, 0, -24, '#8a6440', 2.4); line(c, 0, -20, 0, -24, '#e3c579', 3.4);
     poly(c, [-4, -25, -5, -30, -2, -28], '#e3c579'); poly(c, [4, -25, 5, -30, 2, -28], '#e3c579');
     const y = -33 + Math.sin(time * 3) * 1.5;
     c.globalAlpha *= .35; circle(c, 0, y, 7 + (flash ? 4 : 0), cls.color); c.globalAlpha /= .35;
-    poly(c, [0, y - 6, 3.5, y, 0, y + 5, -3.5, y], cls.color, '#fff', .8);
+    poly(c, [0, y - 6, 3.5, y, 0, y + 5, -3.5, y], cls.color);
   } else if (kind === 'fist') {
-    glowDot(c, 0, 0, 3.2 + (flash ? 1.5 : 0), cls.color); circle(c, 0, 0, 3, '#c9a86a', '#4a3820', 1);
+    glowDot(c, 0, 0, 3.2 + (flash ? 1.5 : 0), cls.color); circle(c, 0, 0, 2.8, grad(c, -3, -3, 3, 3, ['#ead3a0', '#6b5228']));
   }
 }
 function drawBow(c, cls, pull, flash) {
@@ -887,9 +1023,26 @@ function drawXbow(c, cls, pull) {
   line(c, 2 - pull, -1, 16 - pull, -1, cls.color, 1.5);
 }
 function towerShield(c, cls) {
-  poly(c, [-6, -27, 6, -29, 7, -10, 1, -3, -5, -9], grad(c, -6, -28, 7, -6, ['#c8d6ea', '#62748f', '#35425a']), '#e3c579', 1.6);
-  poly(c, [0, -23, 3.5, -17, 0, -10, -3.5, -17], cls.color, '#fff', .6);
-  line(c, -4, -25, -3.5, -12, '#ffffffaa', 1);
+  poly(c, [-6, -32, 6, -34, 7.5, -13, 1, -3, -5.5, -11], grad(c, -7, -33, 8, -7, ['#d3dbe6', '#6b7890', '#2b3447']));
+  poly(c, [-4, -29, 4, -30.5, 5, -14, .8, -7, -3.5, -13], grad(c, -4, -30, 5, -8, ['#8591a8', '#3b465c', '#222a3a']));
+  poly(c, [0, -27, 3, -20, 0, -12, -3, -20], grad(c, -3, -27, 3, -12, [mix(cls.color, '#ffffff', .35), mix(cls.color, '#1a2030', .45)]));
+  line(c, -5, -30, -4.6, -14, '#ffffff88', .8);
+}
+
+/* ---------- шлейф взмаха: дуга вслед за остриём, начало координат в кисти ---------- */
+const REACH = { sword: 22, dagger: 17, axe: 26, hammer: 27, halberd: 37, spear: 37, staff: 33, fist: 9 };
+function trail(c, color, len, from, to, p) {
+  const n = 9, fade = Math.min(1, (1 - p) * 1.8), tail = Math.max(from, to - 2.3);
+  if (to - tail < .1 || fade <= 0) return;
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const a0 = c.globalAlpha;
+  for (let i = 0; i < n; i++) {
+    const k = (i + 1) / n, q = tail + (to - tail) * i / n - Math.PI / 2, e = tail + (to - tail) * (i + 1) / n - Math.PI / 2 + .02;
+    c.globalAlpha = a0 * fade * k * k * .75;
+    c.fillStyle = color; c.beginPath(); c.arc(0, 0, len + 2, q, e); c.arc(0, 0, len * (.92 - k * .42), e, q, true); c.closePath(); c.fill();
+    c.strokeStyle = '#ffffff'; c.lineWidth = .9; c.beginPath(); c.arc(0, 0, len + 1.5, q, e); c.stroke();
+  }
+  c.restore();
 }
 
 /* ---------- боец в полный рост: (0,0) — ступни, смотрит вправо ---------- */
@@ -897,131 +1050,163 @@ function drawHero(c, cls, o) {
   const role = cls.role, id = cls.id, time = o.time, flash = o.flash > 0;
   const plate = role === 'tank' || role === 'war', rogue = role === 'dag' || role === 'arch';
   const robe = (role === 'mage' || role === 'summ' || role === 'sup') && id !== 'dancer';
-  const base = { tank: '#62769a', war: '#80584a', dag: '#355a52', arch: '#5f5b3c', mage: '#41447a', summ: '#62406c', sup: '#8a7a56' }[role];
-  const s = Math.sin(o.phase) * o.move, bob = o.move ? Math.abs(Math.cos(o.phase)) * 1.4 * o.move : Math.sin(time * 2.2) * .5;
+  const base = { tank: '#55647f', war: '#66483f', dag: '#2f463f', arch: '#4a4734', mage: '#33365c', summ: '#47304f', sup: '#736a55' }[role];
+  const tint = mix(cls.color, '#3a3f4c', .38), trim = '#b99c5e';
+  const s = Math.sin(o.phase) * o.move, bob = o.move ? Math.abs(Math.cos(o.phase)) * 1.3 * o.move : Math.sin(time * 2.2) * .5;
+  const breath = o.breath || 0;
   const swinging = o.swing > 0, p = swinging ? 1 - Math.min(1, o.swing / .25) : 0;
   const kind = cls.weapon === 'dual' ? (id === 'fist' ? 'fist' : role === 'dag' ? 'dagger' : 'sword')
     : id === 'halberd' ? 'halberd' : id === 'berserk' ? 'axe' : cls.weapon
     || { tank: 'sword', war: 'sword', dag: 'dagger', arch: 'bow', mage: 'staff', summ: 'staff', sup: 'sword' }[role];
   const dual = cls.weapon === 'dual' || (role === 'dag' && !cls.weapon), ranged = kind === 'bow' || kind === 'xbow';
-  const skin = '#e8bd95';
+  const skin = '#c99d7c', sh = -34 - bob - breath; /* линия плеч */
 
   c.save();
   if (o.lean) c.rotate(o.move * .06);
 
-  /* плащ */
-  const wave = Math.sin(time * 5 + (o.seed || 0)) * 2, fly = o.move * 9;
+  /* длинный плащ со складками, без контура */
+  const wave = Math.sin(time * 4 + (o.seed || 0)) * 2, fly = o.move * 11;
   const cape = () => {
-    c.beginPath(); c.moveTo(-6, -27 - bob);
-    c.quadraticCurveTo(-12 - fly * .5, -18, -13 - fly + wave, -4 - fly * .5);
-    c.quadraticCurveTo(-8 - fly * .5, -7 + wave * .5, -5 - fly * .3, -3);
-    c.quadraticCurveTo(o.back ? 8 : -1, -1, o.back ? 9 : 2, -6);
-    c.lineTo(6, -27 - bob); c.closePath();
-    c.fillStyle = grad(c, 0, -28, -8, -2, [shade(cls.color, -.15), shade(cls.color, -.45), shade(cls.color, -.72)]); c.fill();
-    c.strokeStyle = shade(cls.color, .15); c.lineWidth = .8; c.stroke();
+    c.beginPath(); c.moveTo(-7, sh);
+    c.bezierCurveTo(-12 - fly * .3, sh + 10, -12 - fly + wave, -14, -15 - fly + wave, -2 - fly * .45);
+    c.quadraticCurveTo(-10 - fly * .7, -4 + wave * .6, -8 - fly * .6, -1 - fly * .2);
+    c.quadraticCurveTo(-4 - fly * .3, -5 - wave * .4, -1, -1);
+    c.quadraticCurveTo(o.back ? 9 : 1, -3, o.back ? 10 : 3, -6);
+    c.lineTo(7, sh); c.closePath();
+    c.fillStyle = grad(c, 6, sh, -12, 0, [mix(cls.color, '#161a26', .42), mix(cls.color, '#10131d', .68), mix(cls.color, '#07090f', .86)]); c.fill();
+    c.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const x = -6 + i * 4;
+      line(c, x * .7, sh + 4, x - 3 - fly * (.8 - i * .2) + wave * .5, -5, i === 1 ? '#ffffff14' : '#00000040', 1.6);
+    }
   };
   if (!o.back) cape();
 
   /* задняя рука и второе оружие */
-  const backHand = () => {
-    const hx = o.cast ? -9 : -8, hy = (o.cast ? -33 : -18) - bob;
-    line(c, -4, -25 - bob, hx, hy, shade(base, -.3), 3.6); circle(c, hx, hy, 2.2, shade(skin, -.2));
-    if (dual) { c.save(); c.translate(hx, hy); c.rotate(o.cast ? -.3 : swinging ? -2 + p * 2.6 : -.85); drawWeapon(c, kind, cls, time, flash); c.restore(); }
-    else if (kind === 'sword' && role === 'tank') { c.save(); c.translate(hx, hy); c.rotate(o.cast ? -.2 : swinging ? -1 + p * 2.9 : -.45); drawWeapon(c, kind, cls, time, flash); c.restore(); }
+  const arm = (x0, x1, y1, col, w) => {
+    const ex = (x0 + x1) / 2 + (x0 < 0 ? -1.8 : 1), ey = (sh + 2 + y1) / 2 + 2;
+    line(c, x0, sh + 2, ex, ey, col, w); line(c, ex, ey, x1, y1, shade(col, -.12), w * .82);
+    line(c, x0 - .5, sh + 1.4, ex - .5, ey - .6, '#ffffff24', .9);
+    if (plate) line(c, (ex + x1) / 2, (ey + y1) / 2, x1, y1, '#8c99ae', w * .9);
   };
-  backHand();
+  /* взмах с дугой позади клинка */
+  const swingDraw = (hx, hy, rest, from, to) => {
+    c.save(); c.translate(hx, hy);
+    const ang = swinging ? from + p * (to - from) : rest;
+    if (swinging) trail(c, cls.color, REACH[kind] || 20, from, ang, p);
+    c.rotate(ang); drawWeapon(c, kind, cls, time, flash); c.restore();
+  };
+  {
+    const hx = o.cast ? -10 : -9, hy = (o.cast ? -40 : -22) - bob;
+    arm(-6, hx, hy, shade(base, -.3), 3.4); circle(c, hx, hy, 1.9, shade(skin, -.25));
+    if (dual) swingDraw(hx, hy, o.cast ? -.3 : -.85, -2, .6);
+    else if (kind === 'sword' && role === 'tank') swingDraw(hx, hy, o.cast ? -.2 : -.45, -1, 1.9);
+  }
 
-  /* ноги */
+  /* длинные ноги */
   const leg = (x, k, col) => {
-    const fx = x + k * 4.5, fy = -Math.max(0, k * Math.cos(o.phase)) * 3;
-    line(c, x * .7, -13 - bob, fx, -4 + fy, col, 4.6);
-    poly(c, [fx - 3, -6 + fy, fx + 2, -6 + fy, fx + 5.5, -1.5 + fy, fx + 5, .5 + fy, fx - 3, .5 + fy], plate ? '#8b9ab4' : '#4a3628', '#1c212c', .8);
-    line(c, fx - 3, -5 + fy, fx + 2, -5 + fy, '#e3c579', 1.1);
+    const fx = x + k * 5.5, fy = -Math.max(0, k * Math.cos(o.phase)) * 3.4;
+    const kx = (x * .6 + fx) / 2 + .8 + Math.max(0, k) * 1.5, ky = -10 + fy * .6;
+    line(c, x * .6, -19 - bob, kx, ky, col, 4.2); line(c, kx, ky, fx, -3 + fy, shade(col, -.12), 3.3);
+    const boot = plate ? ['#a9b4c5', '#3d475a'] : ['#57433a', '#241b17'];
+    poly(c, [kx - 1.9, ky + 1, kx + 1.9, ky + 1, fx + 2, -2 + fy, fx + 5, -.6 + fy, fx + 4.6, .8 + fy, fx - 2.2, .8 + fy], grad(c, fx - 2, ky, fx + 4, 0, boot));
+    if (plate) circle(c, kx + .4, ky, 1.7, grad(c, kx - 2, ky - 2, kx + 2, ky + 2, ['#e3e9f2', '#55617a']));
   };
-  leg(-3.5, -s, shade(base, -.45)); leg(3.5, s, shade(base, -.25));
+  leg(-3, -s, shade(base, -.42)); leg(3, s, shade(base, -.2));
 
-  /* корпус */
+  /* корпус: широкие плечи, узкая талия */
   c.save(); c.translate(0, -bob);
+  const top = -34 - breath;
   if (robe) {
-    poly(c, [-6, -27, 6, -27, 8, -16, 11 + s, -3, 4, -1, 0, -3, -5, -1, -11 - o.move * 3, -3, -8, -16], grad(c, -9, -20, 10, -10, [shade(base, -.35), shade(base, .15), shade(base, -.4)]), '#1c212c', .9);
-    poly(c, [-2, -22, 3, -22, 5 + s * .5, -3, -3 + s * .5, -3], shade(cls.color, -.35), '#e3c579', .7);
-    line(c, -10, -4, 10 + s, -4, '#e3c579', 1);
+    poly(c, [-5, -22, 5, -22, 7, -13, 10 + s, -2, 4, 0, 0, -2, -5, 0, -10 - o.move * 3, -2, -7, -13], grad(c, -9, -20, 10, -4, [shade(base, -.42), shade(base, .08), shade(base, -.55)]));
+    for (const x of [-5, 1, 6]) line(c, x * .5, -19, x + s * .4, -3, '#00000038', 1.4);
+    poly(c, [-2, -23, 2.5, -23, 4 + s * .5, -3, -2.5 + s * .5, -3], grad(c, 0, -23, 0, -3, [mix(cls.color, '#1a1c28', .4), mix(cls.color, '#0c0e16', .7)]));
+    line(c, -9, -3, 9 + s, -3, trim + 'aa', .7);
   }
-  poly(c, [-7, -27, 7, -27, 6, -18, 4.5, -12, -4.5, -12, -6, -18], grad(c, -7, -27, 7, -12, [shade(base, .4), base, shade(base, -.45)]), '#1c212c', .9);
+  poly(c, [-8.5, top + 1, -5, top - 1, 5, top - 1, 8.5, top + 1, 5.5, -26, 3.8, -20, -3.8, -20, -5.5, -26], grad(c, -8, top, 8, -20, [shade(base, .32), base, shade(base, -.55)]));
   if (plate) {
-    poly(c, [-4, -26, 5, -26, 4, -19, .5, -16, -3, -19], grad(c, -3, -26, 4, -17, ['#e8f0fc', '#8fa0bd', '#4d5a73']), '#e3c579', .9);
-    circle(c, .5, -21.5, 1.7, cls.color);
-    poly(c, [-5, -12, 5, -12, 7, -7, 2, -8, 0, -6, -2, -8, -7, -7], shade(base, -.2), '#e3c579', .7);
+    poly(c, [-6, top + 1, 6.5, top + 1, 4.5, -27, .5, -24, -3.8, -27], grad(c, -5, top, 6, -25, ['#e4ebf4', '#8593ab', '#38445c']));
+    line(c, .5, top + 2, .5, -25, '#1c233255', .9);
+    line(c, -4.5, top + 2.5, -2.5, -28, '#ffffffaa', .8);
+    circle(c, .5, top + 6, 1.4, mix(cls.color, '#ffffff', .2));
+    for (let i = 0; i < 2; i++) line(c, -3.6, -24 + i * 2.2, 3.8, -24 + i * 2.2, '#aab6ca88', 1.1);
+    poly(c, [-4.5, -20, 4.5, -20, 6.5, -13, 2, -15, 0, -12, -2, -15, -6.5, -13], grad(c, -6, -20, 6, -12, [shade(base, .18), shade(base, -.5)]));
   } else {
-    line(c, -5, -26, 4, -13, shade(cls.color, -.1), 1.6); line(c, -3, -20, 3, -20, '#ffffff33', .8);
+    line(c, -6, top + 2, 3.5, -21, tint, 1.4); line(c, -4, -26, 4, -26, '#ffffff1c', .8);
+    poly(c, [-4, -20, -1, -20, -3, -14, -5.5, -15], shade(base, -.3));
   }
-  line(c, -5, -13, 5, -13, '#3a2a1c', 2.6); c.fillStyle = '#e3c579'; c.fillRect(-1, -14.5, 3, 3);
+  line(c, -3.8, -20.5, 3.8, -20.5, '#2b1f17', 2.2); circle(c, .3, -20.5, 1.3, trim);
   if (o.back) cape();
 
-  /* голова */
-  const hy = -33;
+  /* маленькая голова на шее */
+  const hy = -40 - breath * 1.2;
+  line(c, .3, top, .5, hy + 2, shade(skin, -.35), 2.6);
   if (plate) {
-    poly(c, [-6, hy + 5, -6.5, hy - 3, -3, hy - 7, 3, hy - 7, 6.5, hy - 2, 6, hy + 5, 1, hy + 7], grad(c, -6, hy - 6, 6, hy + 5, ['#eef5ff', '#8d9db8', '#414d66']), '#232b3a', .9);
-    if (!o.back) { line(c, 0, hy - .5, 6, hy - .5, '#10131a', 2.2); line(c, 3, hy + 1, 3, hy + 5, '#10131a', .9); line(c, 2, hy - .5, 5.5, hy - .5, cls.color, .9); }
-    line(c, -5, hy - 4, 5, hy - 4, '#e3c579', 1.1);
-    c.strokeStyle = cls.color; c.lineWidth = 3; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(1, hy - 7); c.quadraticCurveTo(-4, hy - 13, -10 - fly * .4, hy - 6 + wave * .5); c.stroke();
+    poly(c, [-4, hy + 3, -4.4, hy - 2, -2, hy - 5, 2, hy - 5, 4.4, hy - 1.5, 4, hy + 3, 1, hy + 5], grad(c, -4, hy - 5, 4, hy + 5, ['#eef3fa', '#8490a8', '#333d52']));
+    line(c, -2.6, hy - 3.6, -3, hy + 1, '#ffffffaa', .7);
+    if (!o.back) { line(c, .2, hy - .3, 4, hy - .3, '#0b0d12', 1.4); line(c, 2.4, hy + .8, 2.4, hy + 3.4, '#0b0d12', .7); line(c, 1.6, hy - .3, 3.8, hy - .3, mix(cls.color, '#ffffff', .2), .6); }
+    c.strokeStyle = tint; c.lineWidth = 2; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(.5, hy - 5); c.quadraticCurveTo(-4, hy - 9, -8 - fly * .4, hy - 2 + wave * .5); c.stroke();
   } else if (rogue) {
-    circle(c, .5, hy, 5.2, skin);
-    poly(c, [-8, hy + 7, -7, hy - 3, -2, hy - 8, 4, hy - 7, 7, hy - 2, 4, hy - 2.5, -1, hy - 2, -2, hy + 7], grad(c, -6, hy - 7, 4, hy + 5, [shade(cls.color, -.25), shade(base, -.3)]), '#161b25', .9);
-    if (o.back) circle(c, 0, hy, 6.2, shade(base, -.2), '#161b25', .8);
+    circle(c, .5, hy, 3.6, grad(c, -2, hy - 3, 4, hy + 3, ['#dbb08c', '#8d664f']));
+    poly(c, [-6, hy + 6, -5, hy - 2.5, -1.5, hy - 6, 3, hy - 5, 5, hy - 1, 3, hy - 2, -1, hy - 1, -1.5, hy + 5], grad(c, -5, hy - 6, 4, hy + 4, [tint, shade(base, -.5)]));
+    if (o.back) circle(c, 0, hy, 4.4, grad(c, -4, hy - 4, 4, hy + 4, [tint, shade(base, -.55)]));
     else {
-      c.fillStyle = '#0006'; c.fillRect(-1, hy - 2.5, 7, 3);
-      circle(c, 3.6, hy - .8, .9, shade(cls.color, .4));
-      if (role === 'dag') poly(c, [-1, hy + 1, 6, hy + .5, 4, hy + 5, 0, hy + 5.5], '#1d232f', cls.color, .6);
+      c.fillStyle = '#0007'; c.fillRect(-.6, hy - 1.8, 4.8, 2);
+      circle(c, 2.8, hy - .7, .55, mix(cls.color, '#ffffff', .5));
+      if (role === 'dag') poly(c, [-.6, hy + .8, 4.2, hy + .4, 2.8, hy + 3.6, 0, hy + 4], '#1a1f2a');
     }
   } else {
-    circle(c, .5, hy, 5.6, o.back ? shade(cls.color, -.45) : skin, '#3a2a22', .7);
+    circle(c, .5, hy, 3.9, o.back ? shade(base, -.3) : grad(c, -2, hy - 3, 4, hy + 4, ['#dbb08c', '#86604b']));
     if (role === 'sup') {
-      poly(c, [-6.5, hy + 6, -6.5, hy - 4, 0, hy - 7, 6, hy - 4, 3, hy - 3.5, -2, hy - 1, -3, hy + 6], shade(cls.color, -.3));
-      line(c, -4, hy - 4, 6, hy - 4, '#e3c579', 1.4); circle(c, 3, hy - 5, 1.4, cls.color);
+      poly(c, [-4.8, hy + 7, -4.8, hy - 2.5, 0, hy - 5, 4.4, hy - 2.5, 2, hy - 2.4, -1.4, hy, -2, hy + 6], grad(c, -4, hy - 5, 3, hy + 6, [mix(cls.color, '#8a8070', .35), mix(cls.color, '#22201c', .65)]));
+      line(c, -3, hy - 3, 4, hy - 3, trim, .9); circle(c, 2.4, hy - 3.6, .9, cls.color);
     } else {
-      poly(c, [-9, hy - 2, -3, hy - 5, -5 - fly * .3, hy - 15 + wave * .5, 3, hy - 8, 5, hy - 4, 9, hy - 2, 0, hy - 3.5], grad(c, -6, hy - 14, 6, hy - 2, [shade(cls.color, .1), shade(base, -.2)]), '#161b25', .9);
-      line(c, -4, hy - 4.5, 5, hy - 4, '#e3c579', 1.2);
+      poly(c, [-6.5, hy - 1.5, -2.5, hy - 3.5, -4 - fly * .3, hy - 12 + wave * .5, 2, hy - 6, 3.6, hy - 3, 6.5, hy - 1.5, 0, hy - 2.6], grad(c, -5, hy - 11, 5, hy - 1, [tint, shade(base, -.45)]));
+      line(c, -3, hy - 3, 3.6, hy - 2.8, trim, .8);
     }
     if (!o.back) {
-      if (role === 'sup') { circle(c, 3.2, hy - .3, .9, '#2a2230'); line(c, 1.5, hy + 3, 4.5, hy + 3, '#8a5a4a', .7); }
-      else { c.fillStyle = '#0005'; c.fillRect(-1, hy - 3, 7, 3); glowDot(c, 1.4, hy - .6, 1, shade(cls.color, .3)); glowDot(c, 4.6, hy - .6, 1, shade(cls.color, .3)); }
+      if (role === 'sup') { circle(c, 2.4, hy - .2, .55, '#241c26'); line(c, 1.2, hy + 2.2, 3.2, hy + 2.2, '#7a4c40', .5); }
+      else { c.fillStyle = '#0006'; c.fillRect(-.6, hy - 2.4, 5, 2.4); soft(c, cls.color, 2.4, hy - .8, 3.5, 2.5, .8, true); circle(c, 1.4, hy - .8, .45, '#fff'); circle(c, 3.6, hy - .8, .45, '#fff'); }
     }
   }
 
-  /* наплечники */
+  /* наплечники: металл с бликом */
   if (plate) {
-    const big = role === 'tank' ? 1.25 : 1;
-    [-6.5, 6.5].forEach(x => {
-      oval(c, x, -26, 4.8 * big, 4 * big, grad(c, x - 4, -30, x + 4, -22, ['#f0f6ff', '#7f90ad', '#3d4961']), '#e3c579', 1);
-      poly(c, [x - 1.5, -29 * big, x + (x > 0 ? 3 : -3), -35 * big + 2, x + 2, -29 * big], '#c9d6ea', '#3d4961', .6);
+    const big = role === 'tank' ? 1.2 : 1;
+    [-7.8, 7.8].forEach(x => {
+      oval(c, x, top + 2, 4.4 * big, 3.5 * big, grad(c, x - 4, top - 2, x + 4, top + 6, ['#f2f6fc', '#76849e', '#2c3549']));
+      oval(c, x - 1.3, top + .6, 1.6, .8, '#ffffffbb');
+      line(c, x - 3.6 * big, top + 4.2, x + 3.6 * big, top + 4.2, trim + 'aa', .7);
+      if (role === 'tank') poly(c, [x - 1.4, top - 1, x + (x > 0 ? 3.4 : -3.4), top - 7, x + 1.6, top - .5], grad(c, x, top - 7, x, top, ['#dfe6f0', '#4b566d']));
     });
   } else {
-    circle(c, -5.5, -25, 2.8, shade(cls.color, -.3), '#e3c579', .6); circle(c, 5.5, -25, 2.8, shade(cls.color, -.15), '#e3c579', .6);
+    for (const x of [-6.8, 6.8]) { oval(c, x, top + 2, 3.1, 2.5, grad(c, x - 3, top, x + 3, top + 4, [tint, shade(base, -.45)])); line(c, x - 2, top + .6, x + .6, top + .2, '#ffffff66', .7); }
   }
   c.restore();
 
   /* передняя рука и оружие */
-  let hx = 9, wy = -18 - bob, ang = { sword: .55, dagger: .9, axe: .45, hammer: .45, halberd: .2, spear: .3, staff: .12, fist: 0 }[kind] || 0;
-  if (swinging && !ranged) { ang = kind === 'fist' ? 0 : -1 + p * 2.8; hx = 9 + Math.sin(p * Math.PI) * (kind === 'fist' ? 9 : 4); wy -= (1 - p) * 8; }
-  if (o.cast) { hx = 9; wy = -31 - bob + Math.sin(time * 5); ang = .05; }
+  let hx = 10, wy = -23 - bob;
+  const rest = { sword: .55, dagger: .9, axe: .45, hammer: .45, halberd: .2, spear: .3, staff: .12, fist: 0 }[kind] || 0;
+  if (swinging && !ranged) { hx = 10 + Math.sin(p * Math.PI) * (kind === 'fist' ? 9 : 4); wy -= (1 - p) * 8; }
+  if (o.cast) { hx = 10; wy = -38 - bob + Math.sin(time * 5); }
   if (role === 'tank') {
-    line(c, 4, -25 - bob, 9, -18 - bob, base, 3.8);
-    c.save(); c.translate(9 + (swinging ? Math.sin(p * Math.PI) * 3 : 0), (o.cast ? -5 : 0) - bob); towerShield(c, cls); c.restore();
+    arm(6, 10, -23 - bob, base, 3.6);
+    c.save(); c.translate(10 + (swinging ? Math.sin(p * Math.PI) * 3 : 0), (o.cast ? -6 : 0) - bob); towerShield(c, cls); c.restore();
   } else {
-    line(c, 4, -25 - bob, hx, wy, shade(base, .1), 3.8);
-    c.save(); c.translate(hx, wy);
+    arm(6, hx, wy, shade(base, .1), 3.6);
     const pull = o.cast ? 6 : swinging ? (1 - p) * 6 : 1;
-    if (kind === 'bow') { c.rotate(o.cast ? -.35 : 0); drawBow(c, cls, pull, flash); }
-    else if (kind === 'xbow') { c.rotate(o.cast ? -.35 : 0); drawXbow(c, cls, pull * .6); }
-    else { c.rotate(ang); drawWeapon(c, kind, cls, time, flash); }
-    c.restore();
-    circle(c, hx, wy, 2.3, kind === 'fist' ? '#c9a86a' : skin, '#3a2a22', .6);
-    if (swinging && kind === 'dagger') {
-      c.globalAlpha *= 1 - p; c.strokeStyle = id === 'wind' ? '#9ceeff' : id === 'peak' ? '#86ff91' : cls.color; c.lineWidth = 4;
-      c.beginPath(); c.arc(4, -22, 18, -1.6, -1.6 + p * 3); c.stroke(); c.globalAlpha /= 1 - p || 1;
-    }
+    if (ranged) {
+      c.save(); c.translate(hx, wy); c.rotate(o.cast ? -.35 : 0);
+      if (kind === 'bow') drawBow(c, cls, pull, flash); else drawXbow(c, cls, pull * .6);
+      c.restore();
+    } else if (o.cast) { c.save(); c.translate(hx, wy); c.rotate(.05); drawWeapon(c, kind, cls, time, flash); c.restore(); }
+    else if (kind === 'fist') {
+      c.save(); c.translate(hx, wy);
+      if (swinging) for (let i = 3; i > 0; i--) soft(c, cls.color, -i * 4 * (1 - p), i * .8, 6 - i, 4 - i * .6, (1 - p) * .9, true);
+      drawWeapon(c, kind, cls, time, flash); c.restore();
+    } else swingDraw(hx, wy, rest, -1.2, 1.9);
+    circle(c, hx, wy, 2, kind === 'fist' ? '#b8975c' : skin);
   }
   c.restore();
 }
@@ -1040,14 +1225,14 @@ function drawPet(c, name, color, a, time) {
     c.strokeStyle = fur; c.lineWidth = cat ? 3 : 3.6; c.lineCap = 'round';
     c.beginPath(); c.moveTo(-10, -11); c.quadraticCurveTo(-21, -10 + Math.sin(time * 4) * 3, -17, -23 + Math.sin(time * 3) * 2); c.stroke();
     legs(fur, shade(fur, .2), 9, 3.4);
-    oval(c, -1, -11 + bob, 12, 6, grad(c, 0, -17, 0, -5, [shade(fur, .3), fur, shade(fur, -.3)]), '#14101f', .8);
-    circle(c, 11, -16 + bob, cat ? 6.5 : 5.5, fur, '#14101f', .8);
+    oval(c, -1, -11 + bob, 12, 6, grad(c, 0, -17, 0, -5, [shade(fur, .3), fur, shade(fur, -.3)]));
+    circle(c, 11, -16 + bob, cat ? 6.5 : 5.5, fur);
     poly(c, [7, -20 + bob, 8, -26 + bob, 11, -21 + bob], fur, color, .7); poly(c, [12, -21 + bob, 15, -26 + bob, 16, -19 + bob], fur, color, .7);
     oval(c, 15, -14 + bob, 3, 2.4, shade(fur, .25));
     glowDot(c, 10.5, -17 + bob, 1, cat ? '#ffd34d' : '#8dffcf'); glowDot(c, 14, -17 + bob, 1, cat ? '#ffd34d' : '#8dffcf');
     line(c, -4, -16 + bob, 6, -15 + bob, color, 1);
   } else if (name === 'Голем') {
-    const rock = (pts) => poly(c, pts, grad(c, -12, -34, 12, 0, ['#b3bfcc', '#6f7d8e', '#3d4857']), '#232b36', 1);
+    const rock = (pts) => poly(c, pts, grad(c, -12, -34, 12, 0, ['#b3bfcc', '#6f7d8e', '#3d4857']));
     [[-6, -s], [6, s]].forEach(l => { const x = l[0] + l[1] * 3, y = -Math.max(0, l[1]) * 2; rock([x - 5, y - 11, x + 4, y - 11, x + 6, y, x - 5, y]); });
     rock([-13, -27 + bob, -6, -33 + bob, 8, -32 + bob, 13, -25 + bob, 8, -10, -8, -10]);
     rock([-4, -38 + bob, 5, -39 + bob, 7, -31 + bob, -5, -30 + bob]);
@@ -1060,7 +1245,7 @@ function drawPet(c, name, color, a, time) {
     [[-3, -s], [3, s]].forEach(l => { const x = l[0] + l[1] * 4; line(c, l[0], -12, (l[0] + x) / 2 + 2, -6, bone, 2); line(c, (l[0] + x) / 2 + 2, -6, x, 0, bone, 2); line(c, x, 0, x + 3, 0, bone, 2); });
     line(c, 0, -12, 0, -25 + bob, bone, 2.2);
     for (let i = 0; i < 3; i++) line(c, -5 + i, -22 + i * 3 + bob, 5 - i, -22 + i * 3 + bob, bone, 1.5);
-    circle(c, 1, -30 + bob, 5.4, bone, '#5d5844', .8); c.fillStyle = bone; c.fillRect(0, -26 + bob, 5, 3);
+    circle(c, 1, -30 + bob, 5.4, bone); c.fillStyle = bone; c.fillRect(0, -26 + bob, 5, 3);
     circle(c, 1, -30.5 + bob, 1.5, '#151515'); circle(c, 4.6, -30.5 + bob, 1.5, '#151515'); glowDot(c, 1, -30.5 + bob, .6, color); glowDot(c, 4.6, -30.5 + bob, .6, color);
     line(c, 0, -23 + bob, 9, -17, bone, 1.8);
     c.save(); c.translate(9, -17); c.rotate(.6 + Math.sin(time * 7) * .15 * a.move); line(c, 0, 3, 0, -17, '#9a6a4a', 3); line(c, -3, -1, 3, -1, '#6a4a32', 2); c.restore();
@@ -1069,18 +1254,18 @@ function drawPet(c, name, color, a, time) {
     c.strokeStyle = '#ffd6f4'; c.lineWidth = 4; c.lineCap = 'round';
     c.beginPath(); c.moveTo(-11, -17); c.quadraticCurveTo(-21, -16, -18 + Math.sin(time * 3) * 2, -5); c.stroke();
     legs('#e9eef8', '#e3c579', 12, 3);
-    oval(c, -1, -16 + bob, 12, 7, grad(c, 0, -23, 0, -9, ['#ffffff', '#e4eafa', '#a9b4d4']), '#7c86a8', .8);
-    poly(c, [4, -20 + bob, 9, -32 + bob, 14, -32 + bob, 12, -18 + bob], '#eef2fc', '#7c86a8', .7);
-    poly(c, [8, -35 + bob, 13, -35 + bob, 20, -28 + bob, 18, -25 + bob, 10, -28 + bob], '#ffffff', '#7c86a8', .8);
-    poly(c, [9, -34 + bob, 9, -40 + bob, 12, -35 + bob], '#eef2fc', '#7c86a8', .6);
-    poly(c, [12, -35 + bob, 19, -46 + bob, 15, -34 + bob], '#ffd55a', '#a87a20', .6);
+    oval(c, -1, -16 + bob, 12, 7, grad(c, 0, -23, 0, -9, ['#ffffff', '#e4eafa', '#a9b4d4']));
+    poly(c, [4, -20 + bob, 9, -32 + bob, 14, -32 + bob, 12, -18 + bob], '#eef2fc');
+    poly(c, [8, -35 + bob, 13, -35 + bob, 20, -28 + bob, 18, -25 + bob, 10, -28 + bob], '#ffffff');
+    poly(c, [9, -34 + bob, 9, -40 + bob, 12, -35 + bob], '#eef2fc');
+    poly(c, [12, -35 + bob, 19, -46 + bob, 15, -34 + bob], '#ffd55a');
     circle(c, 14, -31 + bob, 1.1, '#3a4a8a');
     for (let i = 0; i < 4; i++) glowDot(c, 8 - i * 3 + Math.sin(time * 5 + i), -33 + i * 4 + bob, 2, i % 2 ? '#b8f4ff' : '#ffc4f0');
   } else { /* Призрак */
     const f = Math.sin(time * 3) * 3 - 6, al = c.globalAlpha;
     for (let i = 3; i > 0; i--) { c.globalAlpha = al * .16; circle(c, -i * 5 - a.move * i * 2, -6 + f * .4 + Math.sin(time * 4 + i) * 2, 7 - i, color); }
     c.globalAlpha = al * .72;
-    poly(c, [-8, -26 + f, -3, -35 + f, 5, -34 + f, 9, -26 + f, 10, -10 + f, 5, -14 + f, 2, -5 + f, -2, -12 + f, -7, -4 + f, -12, -10 + f], grad(c, 0, -34 + f, 0, -4 + f, ['#d6d8ff', color, '#2c2c60']), '#dfe4ff', .8);
+    poly(c, [-8, -26 + f, -3, -35 + f, 5, -34 + f, 9, -26 + f, 10, -10 + f, 5, -14 + f, 2, -5 + f, -2, -12 + f, -7, -4 + f, -12, -10 + f], grad(c, 0, -34 + f, 0, -4 + f, ['#d6d8ff', color, '#2c2c60']));
     c.globalAlpha = al;
     oval(c, 2, -28 + f, 4.5, 5, '#12122a'); glowDot(c, 1, -29 + f, 1, '#aef6ff'); glowDot(c, 4.6, -29 + f, 1, '#aef6ff');
     line(c, 6, -20 + f, 14, -17 + f + Math.sin(time * 5) * 2, color, 2);
@@ -1126,26 +1311,26 @@ function drawStatusFront(c, f, time) {
     [[-15, 3, 10], [-5, 7, 13], [7, 6, 9], [15, 2, 12]].forEach(q => crystal(c, x + q[0], y + q[1], q[2] * big));
   }
   if (has(f, 'fear')) for (let i = 0; i < 3; i++) {
-    const a = time * 2.5 + i * TAU / 3, sx = x + Math.cos(a) * 16, sy = y - 36 + Math.sin(a) * 6;
+    const a = time * 2.5 + i * TAU / 3, sx = x + Math.cos(a) * 16, sy = y - 46 + Math.sin(a) * 6;
     c.globalAlpha = .4; circle(c, sx - Math.cos(a) * 4, sy + 4, 7, '#2a1040'); circle(c, sx, sy + 9, 5, '#2a1040'); c.globalAlpha = 1;
     circle(c, sx, sy, 4, '#cbbfe0'); c.fillStyle = '#cbbfe0'; c.fillRect(sx - 2, sy + 2, 4, 3);
     circle(c, sx - 1.5, sy, 1.1, '#2a1040'); circle(c, sx + 1.5, sy, 1.1, '#2a1040');
   }
   if (has(f, 'stun')) for (let i = 0; i < 4; i++) {
-    const a = time * 5 + i * TAU / 4, sx = x + Math.cos(a) * 13, sy = y - 46 + Math.sin(a) * 4.5, p = [];
+    const a = time * 5 + i * TAU / 4, sx = x + Math.cos(a) * 13, sy = y - 55 + Math.sin(a) * 4.5, p = [];
     for (let n = 0; n < 10; n++) { const r = n % 2 ? 1.8 : 4.4, q = n * Math.PI / 5 - Math.PI / 2; p.push(sx + Math.cos(q) * r, sy + Math.sin(q) * r); }
     poly(c, p, '#ffd84a', '#8a5a00', .7);
   }
   if (has(f, 'invul')) {
     c.save();
-    c.beginPath(); c.ellipse(x, y - 8, 23, 40, 0, Math.PI, TAU); c.ellipse(x, y - 8, 23, 9, 0, 0, Math.PI); c.closePath();
+    c.beginPath(); c.ellipse(x, y - 12, 23, 46, 0, Math.PI, TAU); c.ellipse(x, y - 12, 23, 9, 0, 0, Math.PI); c.closePath();
     c.fillStyle = '#ffe9a82e'; c.fill(); c.strokeStyle = '#ffe9a8'; c.lineWidth = 1.6; c.stroke();
     for (const k of [.35, .75]) {
       const w = Math.cos(time * 1.5 + k * 3) * 23;
-      c.beginPath(); c.ellipse(x, y - 8, Math.abs(w), 40, 0, Math.PI, TAU); c.strokeStyle = '#ffe9a866'; c.lineWidth = 1; c.stroke();
+      c.beginPath(); c.ellipse(x, y - 12, Math.abs(w), 46, 0, Math.PI, TAU); c.strokeStyle = '#ffe9a866'; c.lineWidth = 1; c.stroke();
     }
     for (let i = 0; i < 6; i++) {
-      const a = time * 1.2 + i * TAU / 6, rx = x + Math.cos(a) * 19, ry = y - 24 + Math.sin(a) * 7;
+      const a = time * 1.2 + i * TAU / 6, rx = x + Math.cos(a) * 19, ry = y - 30 + Math.sin(a) * 7;
       line(c, rx - 2, ry - 3, rx + 2, ry + 3, '#fff3c4', 1.2); line(c, rx + 2, ry - 3, rx, ry, '#fff3c4', 1.2);
     }
     c.restore();
@@ -1155,41 +1340,56 @@ function drawStatusFront(c, f, time) {
 /* ---------- арена ---------- */
 const OBS_H = o => o.k === 'fountain' ? 16 : o.k === 'statue' ? 22 : o.k === 'wall' ? 24 : o.r > 20 ? 52 : 42;
 let floorCache = null;
-function paintFloor(c) {
-  c.fillStyle = '#1a2231'; c.fillRect(0, 0, W, H);
+function paintTiles(c) {
+  c.fillStyle = '#0d121c'; c.fillRect(0, 0, W, H);
   let seed = 7;
   const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  /* ряды плит: чем ближе к низу, тем выше — лёгкая перспектива */
-  for (let y = 0, row = 0; y < H; row++) {
-    const h = 24 + y / H * 20, w = h * 1.55;
-    for (let x = row % 2 ? -w / 2 : 0; x < W; x += w) {
-      const v = Math.floor(r() * 14), base = 'rgb(' + (43 + v) + ',' + (54 + v) + ',' + (73 + v) + ')';
-      c.fillStyle = base; c.fillRect(x + 1, y + 1, w - 2, h - 2);
-      line(c, x + 2, y + 2, x + w - 2, y + 2, '#ffffff17', 1); line(c, x + 2, y + h - 2, x + w - 2, y + h - 2, '#00000055', 1.5);
-      if (r() < .2) {
-        let px = x + r() * w * .7 + 4, py = y + 4;
-        c.strokeStyle = '#111826aa'; c.lineWidth = .8; c.beginPath(); c.moveTo(px, py);
-        for (let i = 0; i < 3; i++) { px += r() * 10 - 4; py += r() * h / 4; c.lineTo(px, py); }
+  /* перспектива: ряды и швы расширяются к зрителю, швы сходятся вдали */
+  const wide = y => 24 + y / H * 40;
+  for (let y = 0; y < H;) {
+    const h = 13 + y / H * 30, y2 = y + h, w1 = wide(y), w2 = wide(y2);
+    for (let i = -10; i < 10; i++) {
+      const v = Math.floor(r() * 12), lt = Math.round(y / H * 8);
+      poly(c, [200 + i * w1 + .6, y + .6, 200 + (i + 1) * w1 - .6, y + .6, 200 + (i + 1) * w2 - .8, y2 - .8, 200 + i * w2 + .8, y2 - .8],
+        'rgb(' + (31 + v + lt) + ',' + (40 + v + lt) + ',' + (55 + v + lt) + ')');
+      line(c, 200 + i * w1 + 2, y + 1.4, 200 + (i + 1) * w1 - 2, y + 1.4, '#b9d4f012', 1);
+      if (r() < .16) {
+        let px = 200 + (i + r() * .7) * w1, py = y + 3;
+        c.strokeStyle = '#070a1188'; c.lineWidth = .7; c.beginPath(); c.moveTo(px, py);
+        for (let k = 0; k < 3; k++) { px += r() * 10 - 4; py += r() * h / 4; c.lineTo(px, py); }
         c.stroke();
       }
+      if (r() < .12) soft(c, '#9fc8ee', 200 + (i + .5) * w1, y + h / 2, w1 * .6, h * .5, .09);
     }
-    y += h;
+    y = y2;
   }
-  c.save(); c.translate(200, 300);
-  circle(c, 0, 0, 112, '#cdb68110', '#cdb68166', 3); circle(c, 0, 0, 96, null, '#cdb68144', 1); circle(c, 0, 0, 44, null, '#9fd3ea33', 2);
-  for (let i = 0; i < 24; i++) { c.save(); c.rotate(i * TAU / 24); line(c, 100, -3, 107, 3, '#cdb68166', 1.2); line(c, 107, -3, 101, 0, '#cdb68166', 1.2); c.restore(); }
-  for (let i = 0; i < 4; i++) { c.save(); c.rotate(i * TAU / 4); poly(c, [-7, -46, 0, -92, 7, -46], '#9fd3ea14', '#9fd3ea33', 1); c.restore(); }
+}
+function paintFloor(c) {
+  if (artReady('arena')) {
+    /* картинка заполняет весь пол без искажения пропорций (лишнее обрезается) */
+    const im = ART.arena.img, k = Math.max(W / im.naturalWidth, H / im.naturalHeight), w = W / k, h = H / k;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(im, (im.naturalWidth - w) / 2, (im.naturalHeight - h) / 2, w, h, 0, 0, W, H);
+  } else paintTiles(c);
+  /* рунический круг, высеченный в камне (слегка сплюснут перспективой) */
+  c.save(); c.translate(200, 300); c.scale(1, .86);
+  circle(c, 0, 0, 114, '#8fc4e00c', '#00000066', 5); circle(c, 0, 0, 112, null, '#b9a26c77', 1.6);
+  circle(c, 0, 0, 96, null, '#b9a26c44', 1); circle(c, 0, 0, 44, null, '#9fd3ea44', 1.6);
+  for (let i = 0; i < 24; i++) { c.save(); c.rotate(i * TAU / 24); line(c, 100, -3, 107, 3, '#b9a26c66', 1); line(c, 107, -3, 101, 0, '#b9a26c66', 1); c.restore(); }
+  for (let i = 0; i < 4; i++) { c.save(); c.rotate(i * TAU / 4); poly(c, [-7, -46, 0, -92, 7, -46], '#9fd3ea12', '#9fd3ea2a', .8); c.restore(); }
   c.restore();
-  const v = c.createRadialGradient(200, 300, 130, 200, 300, 390);
-  v.addColorStop(0, '#0000'); v.addColorStop(1, '#000a'); c.fillStyle = v; c.fillRect(0, 0, W, H);
-  /* золотая рамка */
-  c.lineWidth = 8; c.strokeStyle = '#4a3a1c'; c.strokeRect(4, 4, W - 8, H - 8);
-  c.lineWidth = 4; c.strokeStyle = grad(c, 0, 0, W, H, ['#ffe9ae', '#a8843f', '#f0d48c', '#8a6a2c', '#ffe9ae']); c.strokeRect(3.5, 3.5, W - 7, H - 7);
-  c.lineWidth = 1; c.strokeStyle = '#fff3c466'; c.strokeRect(8.5, 8.5, W - 17, H - 17);
-  for (let y = 40; y < H; y += 80) for (const x of [4.5, W - 4.5]) poly(c, [x, y - 6, x + 4, y, x, y + 6, x - 4, y], '#6fc4ea', '#fff3c4', .8);
+  /* даль темнее, виньетка */
+  c.fillStyle = grad(c, 0, 0, 0, H * .6, ['#03060cbb', '#03060c00']); c.fillRect(0, 0, W, H * .6);
+  const v = c.createRadialGradient(200, 310, 130, 200, 310, 390);
+  v.addColorStop(0, '#0000'); v.addColorStop(1, '#000000bb'); c.fillStyle = v; c.fillRect(0, 0, W, H);
+  /* старое золото рамки */
+  c.lineWidth = 7; c.strokeStyle = '#2a2213'; c.strokeRect(3.5, 3.5, W - 7, H - 7);
+  c.lineWidth = 2.5; c.strokeStyle = grad(c, 0, 0, W, H, ['#d8c188', '#6e5830', '#bfa566', '#544222', '#d8c188']); c.strokeRect(3.5, 3.5, W - 7, H - 7);
+  c.lineWidth = 1; c.strokeStyle = '#fff3c433'; c.strokeRect(8.5, 8.5, W - 17, H - 17);
+  for (let y = 40; y < H; y += 80) for (const x of [4.5, W - 4.5]) { soft(c, '#6fc4ea', x, y, 11, 11, .7); poly(c, [x, y - 6, x + 3.5, y, x, y + 6, x - 3.5, y], '#8fd0ee'); }
 }
 function drawFloor(c) {
-  const key = c.canvas.width + 'x' + c.canvas.height;
+  const key = c.canvas.width + 'x' + c.canvas.height + (artReady('arena') ? 'img' : '');
   if (!floorCache || floorCache.key !== key) {
     const cv = document.createElement('canvas'); cv.width = c.canvas.width; cv.height = c.canvas.height;
     const g = cv.getContext('2d'); g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); paintFloor(g);
@@ -1197,26 +1397,50 @@ function drawFloor(c) {
   }
   c.drawImage(floorCache.cv, 0, 0, W, H);
 }
+/* отблеск рунического круга на полированном камне */
+function floorGlow(c, time) {
+  const k = .8 + Math.sin(time * 1.4) * .2;
+  soft(c, '#3f9ed0', 200, 300, 165, 140, .2 * k, true);
+  soft(c, '#a8e4ff', 200, 300, 55, 46, .14 * k, true);
+  for (let i = 0; i < 5; i++) soft(c, '#7fc8ee', 200 + (i - 2) * 34, 372 + Math.abs(i - 2) * -7, 5, 62 - Math.abs(i - 2) * 12, .13 * k, true);
+  c.save(); c.translate(200, 300); c.scale(1, .86); c.globalCompositeOperation = 'lighter'; c.rotate(time * .12);
+  c.globalAlpha = .28 * k;
+  for (let i = 0; i < 12; i++) { c.save(); c.rotate(i * TAU / 12); line(c, 74, -3, 82, 2, '#8fdcff', 1.2); line(c, 82, -3, 76, 3, '#8fdcff', .8); c.restore(); }
+  c.restore();
+}
+/* ледяной туман по краям; thin — лёгкий слой поверх бойцов */
+function frostFog(c, time, thin) {
+  for (let i = 0; i < 14; i++) {
+    const side = i % 2 ? W - 6 : 6, y = 30 + Math.floor(i / 2) * 90 + Math.sin(time * .35 + i) * 24;
+    soft(c, '#a9cbe8', side + Math.sin(time * .5 + i * 2.1) * 14, y, 62, 46, thin ? .06 : .17);
+  }
+  for (let i = 0; i < 5; i++) {
+    const x = 40 + i * 82 + Math.sin(time * .3 + i * 1.7) * 30;
+    if (!thin) soft(c, '#8fb4da', x, 16, 80, 34, .16);
+    soft(c, '#a9cbe8', x, H - 8, 78, 26, thin ? .07 : .14);
+  }
+}
 function flame(c, x, y, time, seed) {
   const k = Math.sin(time * 11 + seed) * 2, j = Math.sin(time * 7 + seed * 2) * 2;
   const tongue = (w, h, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(x - w, y); c.quadraticCurveTo(x - w, y - h * .5, x + j, y - h); c.quadraticCurveTo(x + w, y - h * .5, x + w, y); c.closePath(); c.fill(); };
-  c.globalAlpha = .18; circle(c, x, y - 7, 18 + k, '#3fa8ff'); c.globalAlpha = 1;
+  soft(c, '#3fa8ff', x, y - 7, 32 + k, 30 + k, .45, true);
+  soft(c, '#2f7fd0', x, y + 26, 46, 22, .2, true);
   tongue(7, 18 + k, '#1f6fe0cc'); tongue(4.5, 13 - k * .5, '#4fc4ff'); tongue(2.2, 7, '#e8fbff');
 }
 function brazier(c, x, y, time, seed) {
   oval(c, x + 3, y + 3, 13, 5, '#0007');
-  poly(c, [x - 8, y + 2, x - 3, y - 6, x - 3, y - 14, x + 3, y - 14, x + 3, y - 6, x + 8, y + 2], '#5a4a2c', '#cdb681', 1);
-  poly(c, [x - 11, y - 20, x + 11, y - 20, x + 6, y - 13, x - 6, y - 13], grad(c, x - 11, y, x + 11, y, ['#f4dc9a', '#8a6c34', '#4a3818']), '#2a2010', .8);
+  poly(c, [x - 8, y + 2, x - 3, y - 6, x - 3, y - 14, x + 3, y - 14, x + 3, y - 6, x + 8, y + 2], grad(c, x - 8, y, x + 8, y, ['#7b6840', '#2b2314']));
+  poly(c, [x - 11, y - 20, x + 11, y - 20, x + 6, y - 13, x - 6, y - 13], grad(c, x - 11, y, x + 11, y, ['#cdb274', '#5f4a24', '#271d0c']));
   oval(c, x, y - 20, 11, 3.5, '#173a5c', '#e3c579', 1.2);
   flame(c, x, y - 20, time, seed);
 }
 function column(c, x, y, r, h) {
-  const stone = grad(c, x - r, 0, x + r, 0, ['#8294b0', '#b4c2d8', '#5c6b85', '#323c50']);
+  const stone = grad(c, x - r, 0, x + r, 0, ['#596880', '#93a2ba', '#3f4b62', '#1b2232']);
   const drum = (rr, y0, y1) => {
     c.beginPath(); c.moveTo(x - rr, y1); c.lineTo(x - rr, y0); c.ellipse(x, y0, rr, rr * .45, 0, Math.PI, TAU); c.lineTo(x + rr, y1); c.ellipse(x, y1, rr, rr * .45, 0, 0, Math.PI); c.closePath();
-    c.fillStyle = stone; c.fill(); c.strokeStyle = '#1e2635'; c.lineWidth = .9; c.stroke();
+    c.fillStyle = stone; c.fill();
   };
-  const cap = (rr, y0) => oval(c, x, y0, rr, rr * .45, grad(c, x - rr, y0 - rr * .4, x + rr, y0 + rr * .4, ['#e4eefc', '#92a3bf']), '#e3c579', 1);
+  const cap = (rr, y0) => oval(c, x, y0, rr, rr * .45, grad(c, x - rr, y0 - rr * .4, x + rr, y0 + rr * .4, ['#b9c6da', '#56657f']), '#b99c5e88', .8);
   drum(r, y - 9, y); cap(r, y - 9);
   drum(r * .68, y - h, y - 10);
   for (const k of [-.4, 0, .4]) line(c, x + r * k, y - h + 6, x + r * k, y - 12, '#1e263555', 1.2);
@@ -1225,33 +1449,32 @@ function column(c, x, y, r, h) {
 }
 function statue(c, x, y, r, time) {
   column(c, x, y, r * .95, 14);
-  const b = y - 22, stone = grad(c, x - 22, b - 34, x + 22, b, ['#c2cee0', '#72829c', '#353f54']);
-  for (const d of [-1, 1]) poly(c, [x + d * 4, b - 18, x + d * 17, b - 36, x + d * 27, b - 30, x + d * 21, b - 23, x + d * 23, b - 14, x + d * 15, b - 16, x + d * 12, b - 7, x + d * 5, b - 9], stone, '#1e2635', 1);
-  poly(c, [x - 9, b, x - 8, b - 12, x - 5, b - 20, x + 5, b - 20, x + 8, b - 12, x + 9, b, x + 4, b, x, b - 6, x - 4, b], stone, '#1e2635', 1);
-  circle(c, x, b - 25, 6.5, stone, '#1e2635', 1);
-  poly(c, [x - 6, b - 28, x - 10, b - 37, x - 2, b - 31], '#aab8ce', '#1e2635', .7); poly(c, [x + 6, b - 28, x + 10, b - 37, x + 2, b - 31], '#8a9ab4', '#1e2635', .7);
+  const b = y - 22, stone = grad(c, x - 22, b - 34, x + 22, b, ['#9ba9c0', '#4d5a72', '#1d2536']);
+  for (const d of [-1, 1]) poly(c, [x + d * 4, b - 18, x + d * 17, b - 36, x + d * 27, b - 30, x + d * 21, b - 23, x + d * 23, b - 14, x + d * 15, b - 16, x + d * 12, b - 7, x + d * 5, b - 9], stone);
+  poly(c, [x - 9, b, x - 8, b - 12, x - 5, b - 20, x + 5, b - 20, x + 8, b - 12, x + 9, b, x + 4, b, x, b - 6, x - 4, b], stone);
+  circle(c, x, b - 25, 6.5, stone);
+  poly(c, [x - 6, b - 28, x - 10, b - 37, x - 2, b - 31], '#8796ae'); poly(c, [x + 6, b - 28, x + 10, b - 37, x + 2, b - 31], '#5f6e88');
   const k = .7 + Math.sin(time * 2 + x) * .3;
   c.globalAlpha *= k; glowDot(c, x - 2.5, b - 25, 1.1, '#7fe4ff'); glowDot(c, x + 2.5, b - 25, 1.1, '#7fe4ff'); c.globalAlpha /= k;
 }
 function wall(c, o) {
   const h = 24, x = o.x, y = o.y - h;
   c.fillStyle = '#0006'; c.fillRect(x + 4, o.y + 6, o.w, o.h);
-  c.fillStyle = grad(c, 0, y + o.h, 0, o.y + o.h, ['#6b7c99', '#35405a']); c.fillRect(x, y + o.h, o.w, h);
+  c.fillStyle = grad(c, 0, y + o.h, 0, o.y + o.h, ['#46536d', '#171d2b']); c.fillRect(x, y + o.h, o.w, h);
   for (let row = 0; row < 2; row++) {
     const ly = y + o.h + row * 12;
     line(c, x, ly + 12, x + o.w, ly + 12, '#1e263599', 1);
     for (let bx = x + (row ? 10 : 22); bx < x + o.w; bx += 24) line(c, bx, ly, bx, ly + 12, '#1e263599', 1);
   }
-  c.fillStyle = grad(c, 0, y, 0, y + o.h, ['#b9c7dc', '#8495b0']); c.fillRect(x, y, o.w, o.h);
+  c.fillStyle = grad(c, 0, y, 0, y + o.h, ['#8b9ab2', '#56657f']); c.fillRect(x, y, o.w, o.h);
   line(c, x, y + 1, x + o.w, y + 1, '#ffffffaa', 1.5); line(c, x, y + o.h, x + o.w, y + o.h, '#e3c579', 2);
-  c.strokeStyle = '#1e2635'; c.lineWidth = 1; c.strokeRect(x, y, o.w, o.h + h);
 }
 function fountain(c, o, time) {
   const r = o.r;
   oval(c, o.x + 5, o.y + 7, r, r * .8, '#0006');
-  oval(c, o.x, o.y, r, r * .82, '#3f4c66', '#1e2635', 1.5);
-  oval(c, o.x, o.y - 12, r, r * .82, grad(c, o.x - r, o.y - r, o.x + r, o.y + r, ['#c2d0e6', '#66779a']), '#e3c579', 1.5);
-  oval(c, o.x, o.y - 12, r - 9, (r - 9) * .8, grad(c, 0, o.y - 50, 0, o.y + 20, ['#1c4f7a', '#4a93c0']), '#1e2635', 1);
+  oval(c, o.x, o.y, r, r * .82, '#222b3d');
+  oval(c, o.x, o.y - 12, r, r * .82, grad(c, o.x - r, o.y - r, o.x + r, o.y + r, ['#97a6be', '#38455e']), '#b99c5e88', 1);
+  oval(c, o.x, o.y - 12, r - 9, (r - 9) * .8, grad(c, 0, o.y - 50, 0, o.y + 20, ['#0e2c48', '#2d668c']));
   for (let i = 0; i < 3; i++) { const q = (time * 12 + i * 14) % 42 + 4; oval(c, o.x, o.y - 12, q, q * .8, null, '#bfe8ff66', 1.2); }
   column(c, o.x, o.y - 8, 13, 24);
   for (let i = 0; i < 14; i++) {
@@ -1270,16 +1493,64 @@ function gate(c, q, time) {
   c.globalAlpha = 1;
 }
 
+/* ---------- снаряды ---------- */
+const SHOT_LIGHT = { fire: '#ff7a2a', ice: '#8fdcff', bolt: '#b49cff', dark: '#9a4fd0', water: '#3fa0e8', holy: '#ffd978', arrow: '#e8c98a' };
+function drawShot(c, s, time) {
+  const a = Math.atan2(s.tgt.y - s.y, s.tgt.x - s.x), k = s.kind, z = s.size, col = SHOT_LIGHT[k];
+  soft(c, '#000000', s.x, s.y + 8, z + 4, 3, .5);
+  c.save(); c.translate(s.x, s.y - 14); c.rotate(a);
+  if (k === 'arrow') {
+    const g = c.createLinearGradient(-34, 0, 0, 0); g.addColorStop(0, '#fff0'); g.addColorStop(1, s.color);
+    poly(c, [-34, 0, -2, -1.6, -2, 1.6], g);
+    line(c, -13, 0, 2, 0, '#a98a62', 1.4);
+    poly(c, [7, 0, 0, -2.6, 1.5, 0, 0, 2.6], '#e8eef6');
+    poly(c, [-13, 0, -17, -3, -10, -.6], '#cfd8e4'); poly(c, [-13, 0, -17, 3, -10, .6], '#8d99ab');
+  } else if (k === 'fire') {
+    for (let i = 5; i >= 0; i--) soft(c, i > 2 ? '#c8361a' : '#ff8a2a', -i * 6, Math.sin(time * 30 + i * 2) * i * .7, z * 2.4 - i * 1.3, z * 2 - i * 1.1, .85 - i * .1, true);
+    soft(c, '#fff2c0', 1, 0, z * 1.3, z * 1.2, 1, true);
+  } else if (k === 'ice') {
+    soft(c, '#4fb4ff', -8, 0, 22, z * 1.8, .6, true);
+    poly(c, [z * 2.4, 0, 0, -z * .8, -z * 2.2, 0, 0, z * .8], grad(c, 0, -z, 0, z, ['#ffffff', '#a8e2ff', '#2f76b4']));
+    line(c, -z * 2, 0, z * 2.2, 0, '#ffffffcc', .7);
+    for (let i = 1; i < 4; i++) { const q = i % 2 ? 1 : -1; poly(c, [-i * 8, q * 4, -i * 8 - 5, q * 5.5, -i * 8 - 1, q * 2.5], '#cdefffaa'); }
+  } else if (k === 'bolt') {
+    soft(c, col, -10, 0, 30, 10, .6, true);
+    c.globalCompositeOperation = 'lighter'; c.lineJoin = 'round';
+    const tick = Math.floor(time * 30), pts = [[4, 0]];
+    for (let i = 1; i <= 6; i++) pts.push([4 - i * 7, Math.sin(tick * 7.3 + i * 4.1) * 6 * (1 - i / 9)]);
+    for (const q of [[col, 4.5], ['#ffffff', 1.4]]) {
+      c.strokeStyle = q[0]; c.lineWidth = q[1]; c.beginPath(); pts.forEach((v, i) => i ? c.lineTo(v[0], v[1]) : c.moveTo(v[0], v[1])); c.stroke();
+    }
+    line(c, pts[2][0], pts[2][1], pts[2][0] - 8, pts[2][1] - 7, col, 1);
+    soft(c, '#ffffff', 3, 0, z * 1.4, z * 1.4, 1, true);
+  } else if (k === 'dark') {
+    for (let i = 4; i >= 1; i--) soft(c, '#1a0828', -i * 6, Math.sin(time * 12 + i) * 3, z * 2 - i, z * 2 - i, .9 - i * .14);
+    soft(c, s.color, 0, 0, z * 2.6, z * 2.6, .75, true);
+    circle(c, 0, 0, z * .95, '#12071e');
+    for (let i = 0; i < 3; i++) { const q = time * 10 + i * TAU / 3; soft(c, s.color, Math.cos(q) * z * 1.5, Math.sin(q) * z * 1.5, 2.6, 2.6, 1, true); }
+  } else {
+    for (let i = 4; i >= 0; i--) soft(c, col, -i * 5.5, k === 'water' ? Math.sin(time * 18 - i) * 3 : 0, z * 2.2 - i * 1.4, z * 1.8 - i, .75 - i * .1, true);
+    soft(c, '#ffffff', 1, 0, z * 1.1, z * 1.1, .95, true);
+    if (k === 'holy') { line(c, -z * 2.2, 0, z * 2.2, 0, '#fff3c4', .8); line(c, 0, -z * 2.2, 0, z * 2.2, '#fff3c4', .8); }
+  }
+  c.restore();
+}
+
 /* ---------- сцена ---------- */
 function drawUnit(c, f, time) {
   const a = animOf(f, time), y = f.y + 8;
-  oval(c, f.x, y, 14, 6, '#0008');
-  oval(c, f.x, y, 17, 7.5, null, f.isP ? '#9fd3ea' : '#e0707c', 1.6);
+  soft(c, '#000000', f.x, y, 19, 8.5, .85);
+  soft(c, f.isP ? '#5fc4ee' : '#e0505f', f.x, y, 22, 10, .28, true);
+  oval(c, f.x, y, 16, 7, null, f.isP ? '#9fd3eaaa' : '#e0707caa', 1);
   drawStatusBack(c, f);
-  c.save(); c.translate(f.x, y); c.scale(a.dir, 1);
-  drawHero(c, f.cls, { time, phase: a.phase, move: a.move, swing: f.swing, flash: f.flash, cast: !!f.cast, back: Math.sin(f.face) < -.6, lean: true, seed: f.isP ? 0 : 2 });
-  c.restore();
-  if (f.flash > 0) { c.globalAlpha = Math.min(.35, f.flash * 2.5); oval(c, f.x, y - 20, 14, 23, '#fff'); c.globalAlpha = 1; }
+  const sp = spriteOf(f.cls.role);
+  if (sp) drawSpriteHero(c, sp, f, a, f.x, y, time);
+  else {
+    c.save(); c.translate(f.x, y); c.scale(a.dir, 1);
+    drawHero(c, f.cls, { time, phase: a.phase, move: a.move, swing: f.swing, flash: f.flash, cast: !!f.cast, back: Math.sin(f.face) < -.6, lean: true, seed: f.isP ? 0 : 2 });
+    c.restore();
+    if (f.flash > 0) soft(c, '#ffffff', f.x, y - 25, 17, 30, Math.min(.5, f.flash * 3.5), true);
+  }
   drawStatusFront(c, f, time);
 }
 function drawPetUnit(c, f, time) {
@@ -1288,7 +1559,7 @@ function drawPetUnit(c, f, time) {
   c.save(); c.translate(p.x, p.y + 8); drawPet(c, p.name, f.cls.color, a, time); c.restore();
 }
 function drawBars(c, f) {
-  const x = f.x - 18, y = Math.max(10, f.y - 48);
+  const x = f.x - 18, y = Math.max(10, f.y - 58);
   c.fillStyle = '#000c'; c.fillRect(x - 1, y - 1, 38, 9);
   c.fillStyle = '#c9a24c'; c.fillRect(x, y, 36 * clamp(f.wp / f.maxWp, 0, 1), 3);
   c.fillStyle = f.isP ? '#5fb4d0' : '#c85560'; c.fillRect(x, y + 3, 36 * clamp(f.hp / f.maxHp, 0, 1), 4);
@@ -1300,7 +1571,23 @@ function drawBars(c, f) {
   }
 }
 function render(c, time) {
+  const q = M.shake, kick = q && q.t > 0 ? q.amp * q.t / q.dur : 0;
+  c.save();
+  if (kick) {
+    c.fillStyle = '#05080e'; c.fillRect(0, 0, W, H);
+    c.translate(Math.sin(time * 91) * kick, Math.cos(time * 117) * kick * .8);
+  }
   drawFloor(c);
+  floorGlow(c, time);
+  /* динамический свет на полу от снарядов и заклинаний */
+  for (const s of M.shots) {
+    const col = SHOT_LIGHT[s.kind], big = 26 + s.size * 6;
+    soft(c, col, s.x, s.y + 8, big, big * .62, s.kind === 'arrow' ? .22 : .5, true);
+    if (s.kind !== 'arrow') soft(c, col, s.x, s.y + 8, big * .4, big * .25, .5, true);
+  }
+  for (const f of [M.e, M.p]) if (f.cast) soft(c, f.cls.color, f.x, f.y + 8, 62, 34, .25 + .3 * (1 - f.cast.t / f.cast.total), true);
+  for (const r of M.rings) soft(c, r.color.slice(0, 7), r.x, r.y + 8, r.r * 1.2, r.r * .75, clamp(r.t / .4, 0, 1) * .45, true);
+  frostFog(c, time);
   if (M.mark) {
     c.globalAlpha = Math.min(1, M.mark.t / .6);
     const q = 12 + Math.sin(time * 8) * 2;
@@ -1344,12 +1631,7 @@ function render(c, time) {
   if (M.gate < 1) GATES.forEach(q => list.push({ y: q.y + q.h / 2, draw: () => gate(c, q, time) }));
   list.sort((a, b) => a.y - b.y).forEach(e => e.draw());
 
-  for (const s of M.shots) {
-    const a = Math.atan2(s.tgt.y - s.y, s.tgt.x - s.x), y = s.y - 14;
-    oval(c, s.x, s.y + 8, s.size + 2, 2, '#0006');
-    line(c, s.x - Math.cos(a) * 16, y - Math.sin(a) * 16, s.x, y, s.color, s.size);
-    glowDot(c, s.x, y, s.size, s.color); circle(c, s.x, y, s.size * .5, '#fff');
-  }
+  for (const s of M.shots) drawShot(c, s, time);
   for (const p of M.parts) { c.globalAlpha = clamp(p.t * 3, 0, 1); circle(c, p.x, p.y - 14, 2, p.color); }
   c.globalAlpha = 1;
   /* вспышки зарядов: золото — физический удар, голубой — магия */
@@ -1364,6 +1646,7 @@ function render(c, time) {
     c.globalCompositeOperation = 'source-over';
   }
   c.globalAlpha = 1;
+  frostFog(c, time, true);
   units.forEach(f => drawBars(c, f));
   for (const f of units) {
     const p = f.pet;
@@ -1380,34 +1663,55 @@ function render(c, time) {
     c.fillStyle = f.color; c.fillText(f.text, f.x, y);
   }
   c.globalAlpha = 1;
+  c.restore();
 }
 /* превью героя в главном меню */
 function drawHeroPreview(c, cls, time) {
   c.clearRect(0, 0, 300, 300);
-  const g = c.createRadialGradient(150, 140, 10, 150, 140, 145);
-  g.addColorStop(0, cls.color + '44'); g.addColorStop(1, cls.color + '00');
-  circle(c, 150, 140, 145, g);
-  c.fillStyle = grad(c, 0, 0, 0, 250, ['#fff6d066', '#fff6d026', '#fff6d000']);
-  c.beginPath(); c.moveTo(122, 0); c.lineTo(178, 0); c.lineTo(245, 245); c.lineTo(55, 245); c.closePath(); c.fill();
+  const breath = (Math.sin(time * 1.7) + 1) / 2;
+  soft(c, cls.color, 150, 135, 148, 148, .26);
+  /* луч света сверху */
+  c.fillStyle = grad(c, 0, 0, 0, 250, ['#dceaff40', '#dceaff18', '#dceaff00']);
+  c.beginPath(); c.moveTo(126, 0); c.lineTo(174, 0); c.lineTo(236, 244); c.lineTo(64, 244); c.closePath(); c.fill();
+  const puff = (front) => {
+    for (let i = 0; i < 9; i++) {
+      const u = (time * .035 + i / 9 + (front ? .06 : 0)) % 1, x = 25 + u * 250;
+      soft(c, i % 3 ? '#8ea6c4' : '#c4d6ea', x, (front ? 264 : 236) + Math.sin(time * .7 + i * 2) * 6, 46 + (i % 3) * 10, 17 + (i % 2) * 7, Math.sin(u * Math.PI) * (front ? .34 : .28));
+    }
+  };
+  puff(false);
   const tier = (rx, ry, y, h) => {
     c.beginPath(); c.moveTo(150 - rx, y); c.lineTo(150 - rx, y + h); c.ellipse(150, y + h, rx, ry, 0, Math.PI, 0, true); c.lineTo(150 + rx, y);
-    c.fillStyle = grad(c, 150 - rx, 0, 150 + rx, 0, ['#70809c', '#a9b8d0', '#4a566e', '#283042']); c.fill(); c.strokeStyle = '#1a2130'; c.lineWidth = 1.5; c.stroke();
-    oval(c, 150, y, rx, ry, grad(c, 150 - rx, y - ry, 150 + rx, y + ry, ['#d4e0f2', '#6f7f9c']), '#e3c579', 2);
+    c.fillStyle = grad(c, 150 - rx, 0, 150 + rx, 0, ['#3d495e', '#788699', '#2a3346', '#121824']); c.fill();
+    oval(c, 150, y, rx, ry, grad(c, 150 - rx, y - ry, 150 + rx, y + ry, ['#8d9cb4', '#2e3a50']), '#b99c5e88', 1.2);
   };
-  tier(122, 32, 248, 18); tier(98, 27, 232, 18);
-  c.save(); c.translate(150, 232); c.scale(1, .28);
-  circle(c, 0, 0, 74, null, '#9fe4ff', 3); circle(c, 0, 0, 60, null, '#9fe4ff88', 2);
-  c.rotate(time * .5);
-  for (let i = 0; i < 12; i++) { c.save(); c.rotate(i * TAU / 12); line(c, 63, -4, 71, 4, '#dff8ff', 2.5); line(c, 71, -4, 65, 0, '#dff8ff', 2.5); c.restore(); }
+  tier(118, 30, 250, 16); tier(94, 25, 235, 16);
+  c.save(); c.translate(150, 235); c.scale(1, .27);
+  circle(c, 0, 0, 72, null, '#8fdcff99', 2); circle(c, 0, 0, 58, null, '#8fdcff55', 1.4);
+  c.rotate(time * .35);
+  for (let i = 0; i < 12; i++) { c.save(); c.rotate(i * TAU / 12); line(c, 61, -4, 69, 4, '#cdeeff', 1.8); line(c, 69, -4, 63, 0, '#cdeeff', 1.8); c.restore(); }
   c.restore();
-  for (let i = 0; i < 5; i++) { const x = 88 + i * 31; line(c, x, 260 + Math.sin(i) * 3, x + 4, 270, '#9fe4ff99', 2); line(c, x + 6, 261, x, 268, '#9fe4ff99', 1.5); }
-  oval(c, 150, 232, 42, 11, '#0007');
-  c.save(); c.translate(148, 232); c.scale(3.7, 3.7);
-  drawHero(c, cls, { time, phase: 0, move: 0, swing: 0, flash: 0, cast: false, back: false });
-  c.restore();
+  soft(c, '#8fdcff', 150, 235, 80, 22, .2 + breath * .12, true);
+  soft(c, '#000000', 150, 235, 52, 13, .85);
+  /* отражение в полированном камне */
+  const sp = spriteOf(cls.role);
+  if (sp) soft(c, cls.color, 150, 135, 80, 115, .25 + breath * .15, true);
+  const hero = () => {
+    if (!sp) return drawHero(c, cls, { time, phase: 0, move: 0, swing: 0, flash: 0, cast: false, back: false, breath: breath * .8 });
+    c.save(); c.rotate(Math.sin(time * .85) * .012); c.scale(1 - (breath - .5) * .012, 1 + (breath - .5) * .035);
+    drawSprite(c, sp); c.restore();
+  };
+  c.save(); c.beginPath(); c.ellipse(150, 235, 90, 23, 0, 0, TAU); c.clip();
+  c.globalAlpha = .16; c.translate(148, 236); c.scale(3.5, -1.4); hero(); c.restore();
+  c.save(); c.translate(148, 235); c.scale(3.5, 3.5); hero(); c.restore();
+  /* блик, скользящий по доспеху */
+  const g = (time * .28) % 1.8;
+  if (g < 1) soft(c, '#ffffff', 132 + g * 34, 100 + g * 90, 9, 16, Math.sin(g * Math.PI) * .35, true);
+  soft(c, cls.color, 185, 135, 34, 80, .12, true);
+  puff(true);
   for (let i = 0; i < 16; i++) {
-    const u = (time * .12 + i * .137) % 1;
-    c.globalAlpha = Math.sin(u * Math.PI); circle(c, 150 + Math.sin(i * 7.3) * 70 + Math.sin(time + i) * 4, 235 - u * 210, 1.6, i % 2 ? '#fff3c4' : '#bfefff');
+    const u = (time * .09 + i * .137) % 1;
+    c.globalAlpha = Math.sin(u * Math.PI) * .8; circle(c, 150 + Math.sin(i * 7.3) * 70 + Math.sin(time + i) * 4, 235 - u * 210, 1.2, i % 2 ? '#f4e6c0' : '#bfe6ff');
   }
   c.globalAlpha = 1;
 }
